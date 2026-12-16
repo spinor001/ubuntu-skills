@@ -1,8 +1,12 @@
 # Ubuntu 常用操作手册
 
-按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，均以当前用户运行，无需 sudo。按需选择代码块，恢复命令只在需要撤销时执行。
+按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。HDMI 驱动安装和回退需要管理员认证。
 
-## 1. 调整笔记本内屏亮度
+**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 中文输入 · 8 USB 耳机
+
+按需选择代码块，恢复命令只在需要撤销时执行。
+
+## 1. 内屏亮度调节与持久化
 
 本机内屏为 `eDP-1`，常用亮度系数为 **0.75**。这是软件调光，数值越小画面越暗。它不会改变系统亮度滑块的读数，0.75 也不代表面板的实际发光亮度为 75%。
 
@@ -27,35 +31,107 @@ xrandr --output eDP-1 --brightness 0.75
 xrandr --verbose | awk '/^eDP-1 connected/{panel=1} panel && /Brightness:/{print; exit}'
 ```
 
-### 设置重启登录后的默认亮度
+### 注销、开机和唤醒后恢复 0.75
 
-本机已配置。需要修改或重建时，先用上面的临时命令试出合适的值，再修改下面第一行并整段执行。此操作会覆盖专用的自启动文件。
+本机用 `edp-brightness.service` 用户服务代替旧的单次自启动。每次登录 X11、唤醒或显示器布局变化后，脚本会在约 0.3、2、6、12 秒时检查内屏，只在系数偏离目标时恢复。它不会持续锁定亮度。启动画面、登录界面和 HDMI 外屏不受影响。
+
+**检查服务**。前两条应分别显示 `enabled` 和 `active`。登录约 12 秒后，用上面的命令确认内屏为 0.75。
 
 ```bash
-level=0.75
-mkdir -p "$HOME/.config/autostart"
-file="$HOME/.config/autostart/edp-brightness.desktop"
-cat > "$file" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=内屏亮度 $level
-Exec=/usr/bin/xrandr --output eDP-1 --brightness $level
-X-GNOME-Autostart-enabled=true
-X-GNOME-Autostart-Delay=5
-DESKTOP
-desktop-file-validate "$file" && gio launch "$file"
+systemctl --user is-enabled edp-brightness.service
+systemctl --user is-active edp-brightness.service
+journalctl --user -u edp-brightness.service -n 10 --no-pager
 ```
 
-验证时，注销并重新登录 X11 桌面，等约 5 秒，再查看内屏系数。登录前的启动画面不受影响。若亮度又变了，先检查自启动文件里的 `Exec` 行，再确认内屏名称。
-
-### 取消自动调光并恢复原画面
-
-把自启动文件移出自动启动目录，保留备份，再把软件系数恢复为 1.0。
+**修改默认亮度**。编辑服务文件里的 `Environment=EDP_BRIGHTNESS=0.75`，保存后执行下面的命令。若只需重新启用，跳过编辑。
 
 ```bash
-mv -i ~/.config/autostart/edp-brightness.desktop ~/.config/edp-brightness.desktop.bak
+nano ~/.config/systemd/user/edp-brightness.service
+systemctl --user daemon-reload
+systemctl --user enable --now edp-brightness.service
+systemctl --user restart edp-brightness.service
+```
+
+**取消自动恢复**。停用服务后将内屏系数恢复为 1.0。
+
+```bash
+systemctl --user disable --now edp-brightness.service
 xrandr --output eDP-1 --brightness 1.0
 ```
+
+<details>
+<summary>重建服务和脚本（文件丢失或重装系统时使用）</summary>
+
+以下命令适用于本机的 `eDP-1` 和系统 Python 3，依赖 PyGObject、GTK 3 和 xrandr。它会覆盖下列两个专用文件。旧自启动项若仍存在，请先移出自启动目录，避免重复调光。
+
+```bash
+mkdir -p ~/.local/bin ~/.config/systemd/user ~/.config/edp-brightness
+if [ -f ~/.config/autostart/edp-brightness.desktop ]; then
+    mv -i ~/.config/autostart/edp-brightness.desktop ~/.config/edp-brightness/edp-brightness.desktop.bak
+fi
+cat > ~/.local/bin/edp-brightness-session <<'PYTHON'
+#!/usr/bin/python3
+import os, re, subprocess
+import gi
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib
+
+os.environ["LC_ALL"] = "C"
+target = float(os.environ.get("EDP_BRIGHTNESS", "0.75"))
+def restore():
+    info = subprocess.run(["/usr/bin/xrandr", "--current", "--verbose"],
+                          capture_output=True, text=True, check=True).stdout
+    panel = re.search(r"^eDP-1 connected[^\n]*\n(?:[ \t].*\n)*?[ \t]+Brightness: ([\d.]+)", info, re.M)
+    if panel and abs(float(panel[1]) - target) > 0.001:
+        subprocess.run(["/usr/bin/xrandr", "--output", "eDP-1", "--brightness", str(target)], check=True)
+        print("Restored eDP-1 brightness", target, flush=True)
+    return False
+
+pending = []
+def schedule(*args):
+    for source in pending:
+        source.destroy()
+    pending.clear()
+    for delay in (300, 2000, 6000, 12000):
+        source = GLib.timeout_source_new(delay)
+        source.set_callback(lambda *_: restore())
+        source.attach(None)
+        pending.append(source)
+
+def wake(bus, sender, path, interface, signal, params):
+    if not params.unpack()[0]:
+        schedule()
+
+screen = Gdk.Screen.get_default()
+screen.connect("monitors-changed", schedule)
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+bus.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager",
+                     "PrepareForSleep", "/org/freedesktop/login1", None,
+                     Gio.DBusSignalFlags.NONE, wake)
+schedule()
+GLib.MainLoop().run()
+PYTHON
+chmod +x ~/.local/bin/edp-brightness-session
+cat > ~/.config/systemd/user/edp-brightness.service <<'UNIT'
+[Unit]
+Description=Restore internal screen brightness on X11 login, display changes and resume
+PartOf=graphical-session.target
+ConditionEnvironment=XDG_SESSION_TYPE=x11
+
+[Service]
+Environment=EDP_BRIGHTNESS=0.75
+ExecStart=%h/.local/bin/edp-brightness-session
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable --now edp-brightness.service
+```
+
+</details>
 
 ## 2. 隐藏或显示 Dock 中的磁盘
 
@@ -135,6 +211,172 @@ python -m mujoco.viewer
 ```bash
 deactivate
 ```
+
+## 6. HDMI 已连接但外屏不亮
+
+本机内屏由 Intel 核显驱动，HDMI 接在 NVIDIA RTX 5070 Laptop 上。先分清系统是否识别了显示器，再决定是否需要修复驱动。
+
+### 第一步　检查连接和双显卡状态
+
+```bash
+grep -H . /sys/class/drm/card*-HDMI-*/{status,enabled}
+xrandr --listproviders
+xrandr --query | grep ' connected'
+xrandr --listmonitors
+journalctl -b --no-pager | grep -Ei '0x7d67|glamor initialization failed|llvmpipe' | tail -10
+```
+
+| 看到的结果 | 下一步 |
+|---|---|
+| HDMI 为 `disconnected` | 先查显示器电源、输入源、线材和接口 |
+| HDMI 为 `connected`，但只有内屏在工作 | 检查下方的显卡能力和显示设置 |
+| `modesetting` 缺少 `Source Output`，同时出现 `0x7d67` 不受支持和 `llvmpipe` | 按第三步确认图形驱动 |
+| 两个输出都带分辨率和坐标 | 桌面已启用双屏，无需重复安装驱动 |
+
+### 第二步　驱动正常时启用扩展屏
+
+若设置里的“显示器”能看到两块屏幕，优先选择“扩展”，保留内屏为主屏。如果 `modesetting` 有 `Source Output`、`NVIDIA-G0` 有 `Sink Output`，但两者的 `associated providers` 都为 0，才需要手动关联。
+
+```bash
+xrandr --setprovideroutputsource NVIDIA-G0 modesetting
+xrandr --query
+```
+
+确认输出名和可用分辨率后再执行。本机将外屏放在内屏右侧。只想关闭外屏时，在显示设置中停用它即可。
+
+```bash
+xrandr --output HDMI-1-0 --mode 1920x1080 --right-of eDP-1
+xrandr --listmonitors
+```
+
+### 第三步　本机的 Mesa 修复及回退
+
+旧版 Mesa 23.2.1 无法识别本机 Intel 核显，测试显示 CPU 软件渲染。此次用第三方 Kisak Turtle 为 Ubuntu 22.04 构建的 Mesa 25.0.7 和 libdrm 2.4.122，验证仓库签名、包校验值和独立目录中的核显渲染后安装。未永久添加软件源，NVIDIA 驱动保持不变。
+
+**先验证**。本机修复后的探测结果包含 `Mesa Intel(R) Graphics (ARL)`。登录日志记录了当时的双屏状态，当前状态以第一步为准。
+
+```bash
+~/codex/hdmi-repair/probe
+head -5 ~/codex/hdmi-repair/login-check.log
+```
+
+**仅在同机复发时考虑重新安装**。下列命令依赖本机保留的 `~/codex/hdmi-repair/`，GitHub 手册不包含这些包或脚本。系统已升级时不要直接套用旧包。先检查完整性并模拟安装。
+
+```bash
+(
+    set -e
+    cd ~/codex/hdmi-repair
+    sha256sum -c checksums --quiet
+    apt-get -s --no-remove --no-install-recommends install "$PWD"/new/*.deb
+)
+```
+
+若校验失败、提示删除软件、降级或改动无关组件，请停止。确认模拟结果符合预期后才运行安装脚本。保存工作，注销并重新登录，再按第一步验证。首次修复时的登录检查只执行一次。
+
+```bash
+bash ~/codex/hdmi-repair/install.sh
+```
+
+**仅在升级造成故障时回退**。脚本会用本机保存的旧包降级并移除新增的 `mesa-libgallium`。先核对 APT 列表，再确认执行。完成后重新登录。
+
+```bash
+bash ~/codex/hdmi-repair/rollback.sh
+```
+
+## 7. 中文输入法只打出拼音字母
+
+先在普通文本框中轻按一次**左 Shift**。若仍没有候选词，检查当前会话的输入法框架。此次应用已配置为使用 Fcitx5，登录后进程却没有运行。
+
+```bash
+echo "$GTK_IM_MODULE $QT_IM_MODULE $XMODIFIERS"
+pgrep -ax fcitx5
+fcitx5-remote
+```
+
+本机环境应为 `fcitx fcitx @im=fcitx`。状态 0 表示未运行或当前没有可用输入上下文，1 表示未激活，2 表示已激活。状态跟随窗口变化。
+
+**立即恢复**。本机已安装 Fcitx5 和拼音引擎，输入法组包含 `keyboard-us` 和 `pinyin`。
+
+```bash
+pgrep -x fcitx5 >/dev/null || /usr/bin/fcitx5 -d
+sleep 1
+fcitx5-remote -s pinyin
+fcitx5-remote -o
+busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 CurrentInputMethod
+```
+
+预期包含 `pinyin`。回到目标应用输入 `nihao`，确认出现“你好”候选词。若只有一个应用异常，保存工作后重新打开它。
+
+**恢复登录自启**。本机已配置。文件丢失时再执行以下命令。
+
+```bash
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/fcitx5-login.desktop <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5 输入法
+Exec=/usr/bin/fcitx5 -d
+X-GNOME-Autostart-enabled=true
+DESKTOP
+desktop-file-validate ~/.config/autostart/fcitx5-login.desktop
+```
+
+若要撤销额外的自启动项，执行 `mv -i ~/.config/autostart/fcitx5-login.desktop ~/.config/fcitx5-login.desktop.bak`。这会保留拼音词库和用户配置。
+
+## 8. AB13X USB 耳机没有声音
+
+本机使用 PulseAudio。先把音量调低，检查系统是否识别耳机、默认输出和应用实际播放通道。
+
+```bash
+cat /proc/asound/cards
+pactl get-default-sink
+pactl list short sinks
+pactl list short sink-inputs
+```
+
+- 声卡列表没有 `AB13X` 时，先重新插拔或换 USB 接口。
+- 声卡存在但输出列表没有 `AB13X` 时，按下面的步骤重启音频服务。这次故障就属于这种情况。
+- 已列出 USB 输出时，直接跳到“切换输出”。空闲时显示 `SUSPENDED` 属于正常现象。
+
+### 重启音频服务
+
+这会短暂中断播放和录音，请避开会议或录音。记录原麦克风并在重启后恢复，避免切换耳机时一并改变录音输入。
+
+```bash
+mic=$(pactl get-default-source)
+systemctl --user restart pulseaudio.service
+sleep 2
+if [ -n "$mic" ] && pactl list short sources | cut -f2 | grep -Fxq "$mic"; then
+    pactl set-default-source "$mic"
+fi
+pactl list short sinks
+```
+
+### 切换输出并验证
+
+耳机可能显示为模拟立体声或数字立体声。下面按设备名查找可用输出，不依赖插拔后可能变化的编号。确认耳机音量合适后再播放。
+
+```bash
+usb=$(pactl list short sinks | awk '/AB13X/ {print $2; exit}')
+if [ -n "$usb" ]; then
+    pactl set-default-sink "$usb"
+    pactl get-sink-volume "$usb"
+    pactl get-sink-mute "$usb"
+    pactl get-default-sink
+else
+    echo "未找到 AB13X 输出，请检查 USB 连接和声卡配置。"
+fi
+```
+
+如已静音，在系统声音设置中解除耳机静音。确认默认输出包含 `AB13X` 后，播放低音量测试音。
+
+```bash
+if pactl get-default-sink | grep -q AB13X; then
+    paplay --volume=16000 /usr/share/sounds/freedesktop/stereo/audio-volume-change.oga
+fi
+```
+
+若测试音正常而某个应用仍无声，在该应用选择“系统默认”并重新播放。要切回扬声器，打开“设置 → 声音 → 输出”，选择内置扬声器。
 
 ---
 
