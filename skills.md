@@ -457,9 +457,10 @@ bash ~/codex/hdmi-repair/rollback.sh
 
 | 目的 | 选择步骤 |
 |---|---|
-| 新装联拼 | 7.1 安装 → 7.2 验证 → 有旧词库时按 7.5 迁移 |
-| 升级已安装的联拼 | 7.3 更新程序 → 7.2 验证 |
-| 中文模式按左 Shift 后字母消失 | [7.2 左 Shift 使用与验证](#72-验证与个人配置)，旧版按 7.3 升级 |
+| 安装包下载、升级、旧版迁移、卸载和发布 | [7.11 安装包操作](#711-联拼安装包发布下载迁移与卸载) |
+| 从源码新装联拼 | 7.1 安装 → 7.2 验证 → 有旧词库时按 7.5 迁移 |
+| 升级源码版联拼 | 7.3 更新程序 → 7.2 验证 |
+| 中文模式按左 Shift 后字母消失 | [7.2 左 Shift 使用与验证](#72-验证与个人配置)，源码版按 7.3 升级，安装包见 7.11 |
 | 只保留联拼和英文键盘 | 7.4 预览后按需清理，本机已完成 |
 | 迁移旧拼音词库 | 7.5 备份和导入，本机已完成 |
 | 使用中文联想和检查长期记忆 | 7.8 查看学习规则和验证方法 |
@@ -470,7 +471,7 @@ bash ~/codex/hdmi-repair/rollback.sh
 
 以下步骤按 Ubuntu 22.04 x86_64、GNOME X11 和美式键盘布局编写，已核对[联拼版本 b0d05f3](https://github.com/spinor001/lianpin/tree/b0d05f34044e836e32033bb1419c760ce3773747)。在普通桌面账户下运行脚本，只有系统包管理命令需要管理员权限。
 
-### 7.1 首次安装
+### 7.1 首次安装（源码版）
 
 **准备环境**。已配置好 Fcitx5 的本机可跳过。新系统先安装依赖并选择 Fcitx5，保存工作后注销并重新登录。
 
@@ -506,7 +507,7 @@ ls -l ~/.config/fcitx5/{config,profile}
 
 ### 7.2 验证与个人配置
 
-隔离测试应显示 `PASS after Fcitx restart`。下列命令检查引擎、输入法组和安装文件。最后一条没有输出且退出码为 0 表示编译产物与已安装插件一致。
+安装包用户按 7.11 检查加载路径，可跳过下方源码对比。源码版隔离测试应显示 `PASS after Fcitx restart`。下列命令检查引擎、输入法组和安装文件。最后一条没有输出且退出码为 0 表示编译产物与已安装插件一致。
 
 ```bash
 fcitx5-remote -m lianpin
@@ -846,6 +847,107 @@ busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Inpu
 ```
 
 第一条应输出 `lianpin`，第二条应包含 `keyboard-us` 和 `lianpin`。在普通文本框轻按左 Shift 测试中英文切换。若脚本被强制中断且扩展仍处于禁用状态，运行 `gnome-extensions enable ubuntu-appindicators@ubuntu.com` 恢复托盘。
+
+### 7.11 联拼安装包发布、下载、迁移与卸载
+
+[联拼 v1.0.0 正式版](https://github.com/spinor001/lianpin/releases/tag/v1.0.0) 适用于 Ubuntu 22.04 amd64。可直接下载 [安装包](https://github.com/spinor001/lianpin/releases/download/v1.0.0/fcitx5-lianpin_1.0.0-1_amd64.deb)、[校验文件](https://github.com/spinor001/lianpin/releases/download/v1.0.0/SHA256SUMS) 和 [使用说明](https://github.com/spinor001/lianpin/releases/download/v1.0.0/GUIDE.txt)。安装包与源码版二选一。7.1 和 7.3 的编译、安装步骤仅适用于源码版。
+
+#### 下载、校验和安装
+
+也可用以下命令下载到独立目录。架构或校验不符时停止。已通过旧版 `install.sh` 安装的用户先安装系统包，再按下文迁移，最后重启输入法。
+
+```bash
+(
+    set -e
+    test "$(dpkg --print-architecture)" = amd64
+    dir=$(mktemp -d "$HOME/lianpin-download.XXXXXXXX")
+    cd "$dir"
+    pwd
+    base=https://github.com/spinor001/lianpin/releases/download/v1.0.0
+    pkg=fcitx5-lianpin_1.0.0-1_amd64.deb
+    for f in "$pkg" SHA256SUMS GUIDE.txt; do
+        wget -O "$f" "$base/$f"
+    done
+    sha256sum -c SHA256SUMS
+    echo "b60d1f485b6cca4135dcc27771f44d2c08a404222ec5bc253b16d344519c7db8  $pkg" | sha256sum -c -
+    sudo apt install "./$pkg"
+)
+```
+
+后续升级时从[最新发布页](https://github.com/spinor001/lianpin/releases/latest)下载同一版本的包和校验文件，在下载目录校验后用 `sudo apt install ./实际包名.deb` 安装。上面的固定哈希仅适用于 v1.0.0。
+
+#### 从用户级源码版迁移到系统包
+
+旧插件可能优先加载。先保存正在输入的文字，用普通桌面账户执行下列命令。它只移走两个用户级注册文件，保留原插件、输入法组、个人短语和学习记录。记下输出的备份路径。原版 Fcitx5 拼音历史导入另见 7.5，已有联拼记忆无需重复导入。
+
+```bash
+(
+    set -e
+    test "$(dpkg-query -W -f='${Status}' fcitx5-lianpin)" = "install ok installed"
+    mkdir -p "$HOME/.local/state/lianpin"
+    backup=$(mktemp -d "$HOME/.local/state/lianpin/pre-deb.XXXXXXXX")
+    echo "$backup"
+    for kind in addon inputmethod; do
+        f="$HOME/.local/share/fcitx5/$kind/lianpin.conf"
+        if [ -f "$f" ]; then mv "$f" "$backup/$kind.conf"; fi
+    done
+)
+```
+
+#### 启用与验证
+
+首次使用 Fcitx5 时执行 `im-config -n fcitx5`，保存工作后注销再登录。已有 Fcitx5 时从托盘重启输入法即可。运行 `fcitx5-configtool`，必要时取消“仅显示当前语言”，把联拼加入当前组，保留英文键盘，按需将切换快捷键设为左 Shift。包不会自动替换输入法组。缺少配置工具时安装 `fcitx5-config-qt`。
+
+```bash
+dpkg-query -W fcitx5-lianpin
+fcitx5-remote -m lianpin
+grep -F /usr/lib/x86_64-linux-gnu/fcitx5/liblianpin.so "/proc/$(pgrep -u "$USER" -x -n fcitx5)/maps" | head -1
+```
+
+预期版本为 `1.0.0-1`，引擎名为 `lianpin`。先在普通文本框激活联拼，再确认加载路径为系统目录。按 7.2 测试左 Shift 和中文选词，按 7.7 测试英文补全。短语示例在 `/usr/share/doc/fcitx5-lianpin/phrases.txt`，复制到个人配置目录时避免覆盖已有文件。
+
+#### 卸载或切回源码版
+
+仅卸载系统包时先切换到可用的其他输入法，从输入法组移除联拼，执行 `sudo apt remove fcitx5-lianpin`，再重启 Fcitx5。个人数据仍在 `~/.local/share/lianpin/` 和 `~/.config/lianpin/`。无需运行 7.4 的其他输入法清理脚本。
+
+如需切回原有源码版，卸载系统包后恢复下列注册文件，再重启 Fcitx5 并重新添加联拼。将路径替换为迁移时输出的实际目录。若已有同名文件，先检查内容，命令不会覆盖它。
+
+```bash
+(
+    set -e
+    backup="$HOME/.local/state/lianpin/pre-deb.XXXXXXXX"
+    test -s "$HOME/.local/lib/lianpin/liblianpin.so"
+    for kind in addon inputmethod; do
+        if [ -f "$backup/$kind.conf" ]; then
+            mkdir -p "$HOME/.local/share/fcitx5/$kind"
+            cp -n "$backup/$kind.conf" "$HOME/.local/share/fcitx5/$kind/lianpin.conf"
+        fi
+    done
+)
+```
+
+#### 维护者发布流程
+
+本次从提交 `b0d05f3` 构建，标签为 `v1.0.0`。本机发布文件在 `~/codex/lianpin/build/releases/v1.0.0/`。以下是发布记录和后续版本检查步骤，已发布的版本无需重复创建。
+
+1. 从目标提交的干净源码运行 `bash compile.sh` 和 `bash isolated.sh`。打包时将插件放到 `/usr/lib/x86_64-linux-gnu/fcitx5/liblianpin.so`，将 addon.conf 的 `@LIB@` 替换为 `liblianpin`，与 inputmethod.conf 分别安装到 `/usr/share/fcitx5/{addon,inputmethod}/lianpin.conf`。仅附带公开短语示例与指南，不打包用户目录、输入记录或密钥。
+2. 用 `dpkg-shlibdeps` 检查动态库依赖，补充 Fcitx5、词库和语言模型依赖。准备好 DEBIAN/control 后使用 `dpkg-deb --root-owner-group --build` 构建。用 `dpkg-deb -c` 核对文件清单，执行 APT 模拟安装。用 `dpkg-deb -x` 解包，在隔离的 Fcitx5 会话加载解包插件，核对实际加载路径、输入和重启后的记忆。
+3. 在新版本独立发布目录准备好安装包、GUIDE.txt 和发布说明 notes.md。设置新标签、目标提交完整 SHA 和包名，再执行以下命令。发布后重新下载安装包并与本地哈希对照。
+
+```bash
+(
+    set -e
+    : "${tag:?请先设置新标签}" "${commit:?请先设置提交 SHA}" "${pkg:?请先设置 deb 文件名}"
+    repo=spinor001/lianpin
+    sha256sum "$pkg" > SHA256SUMS
+    gh release create "$tag" -R "$repo" --target "$commit" --title "联拼 $tag · Ubuntu 22.04 amd64" --notes-file notes.md "$pkg" GUIDE.txt SHA256SUMS
+    check=$(mktemp -d)
+    gh release download "$tag" -R "$repo" -D "$check"
+    (cd "$check" && sha256sum -c -) < SHA256SUMS
+    cmp GUIDE.txt "$check/GUIDE.txt"
+    cmp SHA256SUMS "$check/SHA256SUMS"
+)
+```
 
 ## 8. AB13X USB 耳机没有声音
 
