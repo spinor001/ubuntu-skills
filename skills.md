@@ -208,20 +208,128 @@ gsettings get org.gnome.shell.extensions.dash-to-dock show-mounts
 gsettings set org.gnome.shell.extensions.dash-to-dock show-mounts true
 ```
 
-## 3. 只保留 Clash Verge 的托盘图标
+## 3. Clash Verge 只保留托盘图标，修复「仪表板」打不开
 
-本机已安装用户服务 `hide-clash-dock`，依赖脚本 `~/.local/bin/hide-clash-dock`，仅适用于 X11。此规则也可能让窗口从 Alt + Tab 列表消失。
+适用于 Ubuntu 22.04 的 GNOME **X11** 会话。若 Clash Verge 已固定在左侧 Dock，先右键从收藏夹移除。本机的 `hide-clash-dock.service` 会隐藏运行中的 Dock 图标，也可能让窗口从 Alt + Tab 列表消失。日常从右上角托盘选择「仪表板」打开窗口。
 
-1. 如果图标已固定在左侧，右键选择从收藏夹移除。
-2. 启用规则并检查状态，输出 `active` 表示服务正在运行。
-3. 以后从右上角托盘打开 Clash Verge。
+### 判断窗口是否卡在最小化状态
+
+本次点击「仪表板」后，Clash Verge 日志显示「窗口激活成功」，但 GNOME 仍将窗口标为最小化，并请求用户注意。此时代理进程仍在运行。下面的检查不改变窗口状态。
 
 ```bash
-systemctl --user enable --now hide-clash-dock.service
+echo "$XDG_SESSION_TYPE"
+pgrep -x clash-verge
+pgrep -x verge-mihomo
+journalctl --user -b _COMM=clash-verge --no-pager | grep -E '打开窗口|窗口激活成功' | tail -6
+xwininfo -root -tree | grep -i '"Clash Verge"'
+```
+
+若第一行显示 `x11`，复制窗口行最左侧的十六进制编号，粘贴到下一条命令的提示处。每次启动时编号可能变化。
+
+```bash
+read -rp 'Clash Verge 主窗口编号（0x 开头）：' wid
+xprop -id "$wid" WM_STATE _NET_WM_STATE _NET_WM_DESKTOP
+xprop -root _NET_CURRENT_DESKTOP
+```
+
+若窗口与当前桌面编号相同，且点击后仍出现 `Iconic`、`HIDDEN` 和 `DEMANDS_ATTENTION`，就符合本次故障特征。`SKIP_TASKBAR` 表示隐藏 Dock 图标，单独出现是预期行为。若窗口位于其他工作区，先切换到该工作区。
+
+### 恢复窗口并验证
+
+本机已安装修复版。它只处理当前工作区中已最小化并请求注意的 Clash Verge 普通窗口。重启以下用户服务即可重新检查窗口，无需重启代理。
+
+```bash
+systemctl --user enable hide-clash-dock.service
+systemctl --user restart hide-clash-dock.service
+systemctl --user is-enabled hide-clash-dock.service
 systemctl --user is-active hide-clash-dock.service
 ```
 
-恢复显示时先停用规则，再注销并重新登录，让窗口重新创建。需要常驻图标时，右键图标并添加到收藏夹。
+最后两行应分别显示 `enabled` 和 `active`。将窗口最小化，再从托盘点击「仪表板」。本机实测窗口恢复到前台，状态变成 `Normal` 和 `FOCUSED`，Dock 图标仍隐藏，代理进程编号未变。切回终端检查时，焦点可能已经转移，此时以窗口可见且状态为 `Normal` 为准。
+
+<details>
+<summary>重建修复脚本和登录自启动服务（文件缺失或仍使用旧版时）</summary>
+
+使用系统 Python 3 和 PyGObject 的 Wnck、Gdk、GdkX11 绑定。以下命令从当前桌面账户运行，首次覆盖前会保留旧脚本。若第一条检查报错，请先解决依赖问题。
+
+```bash
+/usr/bin/python3 -c 'import gi; [gi.require_version(n, "3.0") for n in ("Wnck","Gdk","GdkX11")]; from gi.repository import Wnck, GLib, Gdk, GdkX11'
+```
+
+```bash
+(
+set -e
+mkdir -p ~/.local/bin ~/.config/systemd/user
+file="$HOME/.local/bin/hide-clash-dock"
+if [ -f "$file" ]; then
+    cp -n "$file" "$file.before-restore"
+fi
+cat > "$file" <<'PYTHON'
+#!/usr/bin/python3
+import gi
+gi.require_version('Wnck','3.0')
+gi.require_version('Gdk','3.0')
+gi.require_version('GdkX11','3.0')
+from gi.repository import Wnck, GLib, Gdk, GdkX11
+
+def apply(window, *args):
+    if not window.is_skip_tasklist():
+        window.set_skip_tasklist(True)
+    # GNOME may translate a tray activation into a request for attention.
+    if (window.is_minimized() and window.get_state() & Wnck.WindowState.DEMANDS_ATTENTION
+            and window.is_on_workspace(screen.get_active_workspace())):
+        timestamp = GdkX11.x11_get_server_time(Gdk.get_default_root_window())
+        window.unminimize(timestamp)
+        window.activate(timestamp)
+        Gdk.flush()
+
+def watch(screen, window):
+    if ((window.get_class_group_name() or '').lower() == 'clash-verge'
+            and window.get_window_type() == Wnck.WindowType.NORMAL):
+        window.connect('state-changed', apply)
+        apply(window)
+
+screen=Wnck.Screen.get_default()
+screen.force_update()
+for window in screen.get_windows():
+    watch(screen, window)
+screen.connect('window-opened', watch)
+GLib.MainLoop().run()
+PYTHON
+chmod +x "$file"
+cat > ~/.config/systemd/user/hide-clash-dock.service <<'UNIT'
+[Unit]
+Description=Hide Clash Verge windows from the X11 dock
+PartOf=graphical-session.target
+ConditionEnvironment=XDG_SESSION_TYPE=x11
+[Service]
+ExecStart=%h/.local/bin/hide-clash-dock
+[Install]
+WantedBy=graphical-session.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable hide-clash-dock.service
+systemctl --user restart hide-clash-dock.service
+)
+```
+
+</details>
+
+### 回退或恢复 Dock 图标
+
+**只撤销窗口恢复功能**。使用修复前的备份恢复旧脚本。旧版仍隐藏 Dock 图标，托盘打不开的问题可能重现。
+
+```bash
+file="$HOME/.local/bin/hide-clash-dock"
+if [ -s "$file.before-restore" ]; then
+    install -m755 "$file.before-restore" "$file" &&
+        systemctl --user restart hide-clash-dock.service
+else
+    echo "没有旧版备份，未修改脚本。"
+fi
+```
+
+**恢复 Dock 图标**。停用服务后，保存工作并注销、重新登录，让窗口重新创建。需要常驻图标时，右键添加到收藏夹。
 
 ```bash
 systemctl --user disable --now hide-clash-dock.service
