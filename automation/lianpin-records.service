@@ -1,0 +1,14 @@
+[Unit]
+Description=Backup Lianpin records to private GitHub repository
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/.local/lib/lianpin/sync-lianpin.py
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=5min
+Restart=on-failure
+RestartSec=15min
