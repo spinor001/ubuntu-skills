@@ -2,7 +2,7 @@
 
 按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。涉及系统软件包安装、卸载或回退的命令需要管理员认证。
 
-**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机
+**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机 · 9 JEPA 资源、温控与 Swap
 
 按需选择代码块，恢复命令只在需要撤销时执行。
 
@@ -882,6 +882,125 @@ fi
 ```
 
 若测试音正常而某个应用仍无声，在该应用选择“系统默认”并重新播放。要切回扬声器，打开“设置 → 声音 → 输出”，选择内置扬声器。
+
+---
+
+## 9. JEPA 仿真资源、自动温控与 8 GiB Swap
+
+本机为 Ubuntu 22.04、18 核 Core Ultra 7 251HX、RTX 5070 Laptop 和约 31 GiB 内存。项目在 `~/JEPA/ppo`，本次备份和工具在 `~/.local/state/jepa-opt.sYxEKMea`。后者是这台电脑的本地目录，克隆手册不会下载项目、权重或备份。以下检查和资源设置使用桌面账户，管理系统 Swap 时才需要管理员认证。
+
+### 9.1 判断瓶颈
+
+```bash
+ps -C python -o pid,ppid,nlwp,pcpu,etime,comm --sort=-pcpu | head -20
+sensors | grep 'Package id'
+cat /sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count
+powerprofilesctl get
+powerprofilesctl list-holds
+free -h
+cat /proc/pressure/memory
+nvidia-smi
+```
+
+进程 CPU 占用 100% 大致相当于用满一颗逻辑核心。隔一段时间再读降频计数，看增量。用 `free` 的 available 列结合内存压力判断是否紧张。外接屏会使用独显，判断 CUDA 负载时还要看计算进程和显存。本机沿用原显示连接和 MuJoCo CPU 物理引擎。
+
+### 9.2 线程分配与自动温控
+
+新启动且调用 `env.py` 中 `Env.reset` 或 `Env.step` 的进程自动使用 `jepa_budget.py`。不用重启电脑或中断已运行的任务。每个进程约每 0.5 秒检查一次，超过 3 秒没有活动信号的进程不参与分配。
+
+| 条件 | 本机行为 |
+|---|---|
+| 常温 | 总预算 14 个物理仿真线程，单进程最多 12，两个活跃进程通常各 7，保留更低的原 OpenMP 上限 |
+| CPU 封装温度达到 90°C | 总预算降至 10，双任务通常各 5，低于 84°C 后恢复常温预算 |
+| 连续 3 次采样达到 92°C，或单次达到 98°C | 该进程通过 `powerprofilesctl` 临时请求整机节能模式，直到请求进程退出 |
+| 通过 `wm-python.sh` 启动 serve 推理 | 每个服务默认 2 个 OpenMP 和 MKL 线程，OpenBLAS 为 1，训练仍沿用原配置 |
+
+日常使用 `powerprofilesctl set balanced`。临时节能会降低长任务吞吐量，温度回落不会立即解除节能请求。可用 `powerprofilesctl list-holds` 检查 `jepa.physics`，所有请求释放后再检查当前电源模式。未修改 BIOS、风扇或硬件温度保护。
+
+**按需调整单次运行**　将下列变量放在原有启动命令前，只影响新任务。不要为了切换配置而重复启动写入同一结果目录的实验。
+
+| 变量 | 作用 |
+|---|---|
+| `JEPA_COOLING=0` | 保留动态线程调整，关闭整机临时节能请求 |
+| `JEPA_ADAPTIVE=0` | 关闭动态线程和临时节能，沿用启动脚本设置的 OpenMP 线程数 |
+| `JEPA_SERVE_THREADS=10` | 推理线程上限恢复为原来的 10，仍沿用被动等待 |
+| `JEPA_CRUX_CUDA=1` | 有可用 CUDA 时仅将 `sixth_train.py serve crux` 切到 GPU，默认 CPU。不会改变其他控制器或物理后端 |
+
+### 9.3 验证与复测
+
+先核对四个文件与部署快照。全部一致时 `cmp` 没有输出。本机空闲时可运行下方单独的双任务短测，测量仿真步数、采样峰值温度和降频计数增量。
+
+```bash
+(
+    set -e
+    cd ~/JEPA/ppo
+    d="$HOME/.local/state/jepa-opt.sYxEKMea"
+    for f in env.py jepa_budget.py wm-python.sh sixth_train.py; do
+        cmp "$f" "$d/installed/$f"
+    done
+)
+```
+
+```bash
+STEPS=280 bash ~/.local/state/jepa-opt.sYxEKMea/pair
+```
+
+部署后一次双任务短测合计约 25.9 万步/秒，采样峰值 89°C，没有新增热降频。短测结果受起始温度和后台负载影响。隔离回放覆盖 14 个种子、共 896 个样本，动作编号、轨迹和事件与原结果一致，风险分数有微小浮点差异。CUDA 另测了 192 个输入和单个种子回放，需复现实验时建议保留默认 CPU 推理。避免在正式项目目录直接运行会覆盖结果的 `batch.py` 或 `regress.py`。
+
+### 9.4 回退 JEPA 优化
+
+先等仿真和训练自行结束。回退脚本逐一比较部署快照，发现后续编辑会停止。此时先保留新改动，再比较 `original/` 和 `installed/`，不要强行覆盖。
+
+```bash
+(
+    set -e
+    d="$HOME/.local/state/jepa-opt.sYxEKMea"
+    bash "$d/rollback.sh"
+    cd ~/JEPA/ppo
+    for f in env.py wm-python.sh sixth_train.py; do
+        cmp "$f" "$d/original/$f"
+    done
+    test ! -e jepa_budget.py
+    powerprofilesctl get
+)
+```
+
+回退会恢复三个原文件，把新增模块移到备份目录的 `removed-budget.py`，并切回原来的 `performance` 模式。不会改动模型、实验结果或 Swap。只想保留平衡电源模式时，回退后再执行 `powerprofilesctl set balanced`。
+
+### 9.5 8 GiB Swap 的启用、验证与停用
+
+本机已启用 `/jepaswap`，由系统单元 `/etc/systemd/system/jepaswap.swap` 管理，开机通过 `swap.target` 启动。无需在 `/etc/fstab` 重复添加。Swap 为内存紧张时提供缓冲，频繁换页仍可能拖慢仿真。
+
+```bash
+swapon --show
+free -h
+stat -c '%U %G %a %s' /jepaswap
+systemctl is-active jepaswap.swap
+systemctl is-enabled jepaswap.swap
+systemctl list-dependencies swap.target | grep jepaswap
+```
+
+应看到约 8 GiB、`root root 600 8589934592`、`active` 和 `enabled`。下次正常重启后可重复检查，无需为此中断正在运行的任务。
+
+**首次创建**　仅在没有其他活动 Swap、根分区为 ext4、可用空间大于 24 GiB 且文件和单元都不存在时运行。本机脚本以低 I/O 优先级分配 8192 MiB，设置权限、初始化 Swap、启动并启用系统单元。先核对脚本内容，已有文件时不要覆盖。
+
+```bash
+d="$HOME/.local/state/jepa-opt.sYxEKMea"
+cat "$d/enable-swap.sh"
+```
+
+```bash
+sudo bash "$HOME/.local/state/jepa-opt.sYxEKMea/enable-swap.sh"
+```
+
+**仅停用本次 Swap**　先等高内存任务结束，用 `free -h` 和 `swapon --show` 确认可用内存足以容纳已用交换数据并留有余量。停止失败时保留文件和单元，检查内存压力。以下命令保留磁盘文件，仍占约 8 GiB。
+
+```bash
+sudo systemctl stop jepaswap.swap && sudo systemctl disable jepaswap.swap
+swapon --show
+```
+
+保留文件时，执行 `sudo systemctl enable --now jepaswap.swap` 即可重新启用，再按本节开头验证。
 
 ---
 
