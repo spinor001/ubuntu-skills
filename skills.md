@@ -1,8 +1,8 @@
 # Ubuntu 常用操作手册
 
-按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。HDMI 驱动安装和回退需要管理员认证。
+按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。涉及系统软件包安装、卸载或回退的命令需要管理员认证。
 
-**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 中文输入 · 8 USB 耳机
+**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、更新与词库 · 8 USB 耳机
 
 按需选择代码块，恢复命令只在需要撤销时执行。
 
@@ -451,9 +451,207 @@ bash ~/codex/hdmi-repair/install.sh
 bash ~/codex/hdmi-repair/rollback.sh
 ```
 
-## 7. 中文输入法只打出拼音字母
+## 7. 联拼输入法
 
-先在普通文本框中轻按一次**左 Shift**。若仍没有候选词，检查当前会话的输入法框架。此次应用已配置为使用 Fcitx5，登录后进程却没有运行。
+本机使用 [联拼](https://github.com/spinor001/lianpin) 和 Fcitx5，源码位于 `~/codex/lianpin`。轻按**左 Shift** 切换中英文。输入 `nihao`，按空格确认“你好”，再按 1 选择“世界”。按 Esc 可收起联想，输入拼音时按 Enter 可直接提交字母。
+
+| 目的 | 选择步骤 |
+|---|---|
+| 新装联拼 | 7.1 安装 → 7.2 验证 → 7.5 启用词库更新 |
+| 升级已安装的联拼 | 7.3 更新程序 → 7.2 验证 |
+| 只保留联拼和英文键盘 | 7.4 预览后按需清理，本机已完成 |
+| 只更新词库 | 7.5 立即同步，无需重新编译输入法 |
+| 只能输入英文字母 | 7.6 检查 Fcitx5 |
+
+以下步骤按 Ubuntu 22.04 x86_64、GNOME X11 和美式键盘布局编写，已核对[联拼版本 9166285](https://github.com/spinor001/lianpin/tree/91662855b80383cafee092521614a02810f2979e)。在普通桌面账户下运行脚本，只有系统包管理命令需要管理员权限。
+
+### 7.1 首次安装
+
+**准备环境**。已配置好 Fcitx5 的本机可跳过。新系统先安装依赖并选择 Fcitx5，保存工作后注销并重新登录。
+
+```bash
+sudo apt-get update &&
+sudo apt-get install git curl g++ libboost-dev dbus-daemon python3-dbus python3-gi \
+    im-config fcitx5 fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-qt5 \
+    libimecore0 libimepinyin0 libime-data libime-data-language-model libime-bin &&
+im-config -n fcitx5
+```
+
+打开 `fcitx5-configtool`，确认有美式英文键盘，将切换输入法快捷键设为左 Shift 并应用。安装脚本要求以下两个配置文件都存在且非空。若缺失，先启动 Fcitx5 并在配置工具中保存设置。
+
+```bash
+ls -l ~/.config/fcitx5/{config,profile}
+```
+
+**克隆和安装**。仅在目录不存在时克隆。编译脚本会从 Ubuntu 软件源下载开发包并核对摘要。隔离测试通过后才执行安装。安装会重设当前用户的输入法组并重启 Fcitx5，请先完成正在输入的文字。
+
+```bash
+(
+    set -e
+    mkdir -p ~/codex
+    git clone https://github.com/spinor001/lianpin.git ~/codex/lianpin
+    cd ~/codex/lianpin
+    bash compile.sh
+    bash isolated.sh
+    bash install.sh
+)
+```
+
+默认组只包含 `keyboard-us` 和 `lianpin`，安装不会卸载其他软件。如果已安装原版 Fcitx5 拼音且需要保留它，可将上面的安装命令替换为 `bash install.sh --keep-pinyin`。本机已卸载原版拼音，使用默认命令。
+
+### 7.2 验证与个人配置
+
+隔离测试应显示 `PASS after Fcitx restart`。下列命令检查引擎、输入法组和安装文件。最后一条没有输出且退出码为 0 表示编译产物与已安装插件一致。
+
+```bash
+fcitx5-remote -m lianpin
+busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 InputMethodGroupInfo s Default
+cmp ~/codex/lianpin/build/liblianpin.so ~/.local/lib/lianpin/liblianpin.so
+```
+
+在文本框里测试“你好世界”和左 Shift 英文切换。个人短语在 `~/.config/lianpin/phrases.txt`，每行写一个缩写和短语，例如 `fzcs=开始仿真测试`。保存后从下次输入起生效。个人词频以明文存放在 `~/.local/share/lianpin/frequency.tsv`，请勿上传这些个人文件。
+
+### 7.3 从 GitHub 更新联拼程序
+
+先检查分支和改动。以下命令仅在干净的 main 分支上快进更新，遇到本地改动或分支分叉时会停止。查看变更后再执行下一段。
+
+```bash
+(
+    set -e
+    cd ~/codex/lianpin
+    git status -sb
+    test "$(git branch --show-current)" = main
+    test -z "$(git status --porcelain)"
+    git fetch origin main
+    git log --oneline HEAD..origin/main
+    git diff --stat HEAD..origin/main
+    git merge --ff-only origin/main
+)
+```
+
+**重新编译、测试和安装**。只更新源码不会替换正在使用的插件。以下步骤先测试，再备份已安装的插件和当前输入配置。若已开启词库更新，也会刷新定时任务使用的脚本并同步一次。
+
+```bash
+(
+    set -e
+    cd ~/codex/lianpin
+    bash compile.sh
+    bash isolated.sh
+    bash test-cleanup.sh
+    mkdir -p ~/.local/state/lianpin
+    backup=$(mktemp -d ~/.local/state/lianpin/pre-update.XXXXXXXX)
+    cp -p ~/.local/lib/lianpin/liblianpin.so ~/.config/fcitx5/{config,profile} "$backup/"
+    echo "升级前备份 $backup"
+    bash install.sh
+    if systemctl --user is-enabled --quiet lianpin-dictionary.timer; then
+        bash enable-dictionary-updates.sh
+    fi
+    git log -1 --oneline
+)
+```
+
+完成后按 7.2 验证。若只需退回上一版插件，使用上一步打印的备份目录，先写入新文件再替换，避免覆盖进程正在使用的共享库。
+
+```bash
+(
+    set -e
+    read -rp '升级前备份目录的完整路径：' backup
+    lib="$HOME/.local/lib/lianpin"
+    install -m755 "$backup/liblianpin.so" "$lib/rollback.so"
+    mv "$lib/rollback.so" "$lib/liblianpin.so"
+    busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Restart
+)
+```
+
+### 7.4 可选卸载其他输入法
+
+**影响全机所有账户**。先确认联拼能输入中文、左 Shift 能切英文，并确认其他账户不依赖 IBus。只想精简当前输入法菜单时，默认安装已满足需求，可以跳过卸载。
+
+**先预览**。脚本只处理清单内的 IBus 主程序、IBus 拼音和五笔、Fcitx5 原版拼音、码表及相关组件。APT 若计划额外修改其他包，脚本会中止。
+
+```bash
+cd ~/codex/lianpin && bash remove-other-imes.sh --preview
+```
+
+**确认后执行**。按提示输入 YES，核对 APT 列表后再确认。脚本会保护联拼共用的词库和语言模型，重设当前用户的 GNOME 输入源和 Fcitx5 输入法组，并重启输入法。不要额外执行自动清理。
+
+```bash
+cd ~/codex/lianpin && bash remove-other-imes.sh --apply
+```
+
+**新版脚本的恢复方法**。使用清理时打印的备份名，例如 `cleanup.XXXXXXXX`。重新安装的包版本取决于当前软件源，手动安装标记会保留。
+
+```bash
+ls ~/.local/state/lianpin/
+read -rp '输入 cleanup. 开头的备份名：' name
+cd ~/codex/lianpin && bash remove-other-imes.sh --restore "$name"
+```
+
+**本机早期备份**。原来的 `before-cleanup.*` 目录与新版格式不同，不能直接传给 `--restore`。若需恢复当时卸载的八个包，可执行以下命令。此步骤仅恢复软件包，仍保留联拼为当前输入法。
+
+```bash
+sudo apt-get --no-remove install ibus ibus-libpinyin ibus-table ibus-table-wubi \
+    fcitx5-chinese-addons fcitx5-module-pinyinhelper fcitx5-pinyin fcitx5-table
+```
+
+若还要撤销联拼，先确认原输入法已装回，再运行 `cd ~/codex/lianpin && bash restore.sh`。该脚本会停用词库定时任务，恢复首次安装前的 Fcitx5 配置并停用联拼。它不会自动重装旧输入法。
+
+### 7.5 离线词库自动更新与立即同步
+
+输入和预测在本地完成。更新任务联网读取[雾凇拼音扩展词库](https://github.com/iDvel/rime-ice/blob/main/cn_dicts/ext.dict.yaml)，不上传个人短语和词频。自动更新只更新词库，不升级联拼程序。
+
+**检查编译器**。若找不到命令，运行 `sudo apt-get install libime-bin`。本机使用用户目录中的编译器，已配置下方的服务搜索路径。
+
+```bash
+command -v libime_pinyindict
+```
+
+仅在编译器位于 `~/.local/bin` 且需要重建服务配置时执行。若使用系统的 `/usr/bin/libime_pinyindict`，可以跳过。
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+dir="$HOME/.config/systemd/user/lianpin-dictionary.service.d"
+mkdir -p "$dir"
+cat > "$dir/compiler-path.conf" <<'UNIT'
+[Service]
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+UNIT
+systemctl --user daemon-reload
+```
+
+**首次启用并立即同步**。脚本会安装用户服务和定时器，随后立即同步一次。此后每周一当地时间 09:00 检查更新，错过的任务会在定时器下次启动时补跑。
+
+```bash
+cd ~/codex/lianpin && bash enable-dictionary-updates.sh
+```
+
+**已启用时只需立即同步**。无需重复安装定时器。
+
+```bash
+systemctl --user start lianpin-dictionary.service
+```
+
+**验证**。定时器应为 `enabled` 和 `active`。查看下次执行时间、最近日志并核对本地文件摘要。一次性更新服务成功结束后显示 `inactive` 属于正常现象。
+
+```bash
+systemctl --user is-enabled lianpin-dictionary.timer
+systemctl --user is-active lianpin-dictionary.timer
+systemctl --user list-timers lianpin-dictionary.timer --no-pager
+journalctl --user -u lianpin-dictionary.service -n 8 --no-pager
+(cd ~/.local/share/lianpin && awk '{print $2 "  extra.dict"}' extra.version | sha256sum -c)
+```
+
+日志显示“已更新”或“已是最新版本”即表示成功。轻按左 Shift 切到英文再切回联拼，加载新词库。下载或校验失败时保留旧词库，恢复网络后可手动重试。
+
+**停止自动更新**。已有离线词库仍可继续使用。
+
+```bash
+systemctl --user disable --now lianpin-dictionary.timer
+```
+
+### 7.6 只能输入拼音字母时如何恢复
+
+先在普通文本框中轻按一次**左 Shift**。若仍没有候选词，检查当前会话的输入法框架。如果登录后 Fcitx5 没有运行，可按下列步骤恢复。
 
 ```bash
 echo "$GTK_IM_MODULE $QT_IM_MODULE $XMODIFIERS"
@@ -463,17 +661,17 @@ fcitx5-remote
 
 本机环境应为 `fcitx fcitx @im=fcitx`。状态 0 表示未运行或当前没有可用输入上下文，1 表示未激活，2 表示已激活。状态跟随窗口变化。
 
-**立即恢复**。本机已安装 Fcitx5 和拼音引擎，输入法组包含 `keyboard-us` 和 `pinyin`。
+**立即恢复**。本机已安装 Fcitx5 和联拼引擎，输入法组包含 `keyboard-us` 和 `lianpin`。
 
 ```bash
 pgrep -x fcitx5 >/dev/null || /usr/bin/fcitx5 -d
 sleep 1
-fcitx5-remote -s pinyin
+fcitx5-remote -s lianpin
 fcitx5-remote -o
 busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 CurrentInputMethod
 ```
 
-预期包含 `pinyin`。回到目标应用输入 `nihao`，确认出现“你好”候选词。若只有一个应用异常，保存工作后重新打开它。
+预期包含 `lianpin`。回到目标应用输入 `nihao`，确认出现“你好”候选词。若只有一个应用异常，保存工作后重新打开它。
 
 **恢复登录自启**。本机已配置。文件丢失时再执行以下命令。
 
