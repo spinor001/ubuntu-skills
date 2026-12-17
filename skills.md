@@ -2,7 +2,7 @@
 
 按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。涉及系统软件包安装、卸载或回退的命令需要管理员认证。
 
-**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、更新与词库 · 8 USB 耳机
+**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机
 
 按需选择代码块，恢复命令只在需要撤销时执行。
 
@@ -457,14 +457,15 @@ bash ~/codex/hdmi-repair/rollback.sh
 
 | 目的 | 选择步骤 |
 |---|---|
-| 新装联拼 | 7.1 安装 → 7.2 验证 → 7.5 启用词库更新 |
+| 新装联拼 | 7.1 安装 → 7.2 验证 → 有旧词库时按 7.5 迁移 |
 | 升级已安装的联拼 | 7.3 更新程序 → 7.2 验证 |
 | 只保留联拼和英文键盘 | 7.4 预览后按需清理，本机已完成 |
-| 只更新词库 | 7.5 立即同步，无需重新编译输入法 |
+| 迁移旧拼音词库 | 7.5 备份和导入，本机已完成 |
+| 使用中文联想和检查长期记忆 | 7.8 查看学习规则和验证方法 |
 | 只能输入英文字母 | 7.6 检查 Fcitx5 |
-| 用英文前缀补全单词 | [7.7 英文单词补全](#77-英文单词补全) |
+| 用英文前缀补全单词 | [7.7 英文单词补全与词频学习](#77-英文单词补全与词频学习) |
 
-以下步骤按 Ubuntu 22.04 x86_64、GNOME X11 和美式键盘布局编写，已核对[联拼版本 36e02bf](https://github.com/spinor001/lianpin/tree/36e02bf66cb10f09c1547b81e74ca78c6b64629b)。在普通桌面账户下运行脚本，只有系统包管理命令需要管理员权限。
+以下步骤按 Ubuntu 22.04 x86_64、GNOME X11 和美式键盘布局编写，已核对[联拼版本 c31e0a3](https://github.com/spinor001/lianpin/tree/c31e0a3b56a9bd74d2659aef7a06754d97bdf3bb)。在普通桌面账户下运行脚本，只有系统包管理命令需要管理员权限。
 
 ### 7.1 首次安装
 
@@ -510,7 +511,7 @@ busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Inpu
 cmp ~/codex/lianpin/build/liblianpin.so ~/.local/lib/lianpin/liblianpin.so
 ```
 
-在文本框里测试“你好世界”和左 Shift 英文切换。个人短语在 `~/.config/lianpin/phrases.txt`，每行写一个缩写和短语，例如 `fzcs=开始仿真测试`。保存后从下次输入起生效。个人词频以明文存放在 `~/.local/share/lianpin/frequency.tsv`，请勿上传这些个人文件。
+在文本框里测试“你好世界”和左 Shift 英文切换。个人短语在 `~/.config/lianpin/phrases.txt`，每行写一个缩写和短语，例如 `fzcs=开始仿真测试`。保存后从下次输入起生效。个人词频以明文存放在 `~/.local/share/lianpin/frequency.tsv`，本机记忆和私有备份见 7.8。
 
 ### 7.3 从 GitHub 更新联拼程序
 
@@ -530,7 +531,7 @@ cmp ~/codex/lianpin/build/liblianpin.so ~/.local/lib/lianpin/liblianpin.so
 )
 ```
 
-**重新编译、测试和安装**。只更新源码不会替换正在使用的插件。以下步骤先测试，再备份已安装的插件和当前输入配置。若已开启词库更新，也会刷新定时任务使用的脚本并同步一次。
+**重新编译、测试和安装**。只更新源码不会替换正在使用的插件。以下步骤先测试，再备份已安装的插件和当前输入配置。
 
 ```bash
 (
@@ -544,9 +545,6 @@ cmp ~/codex/lianpin/build/liblianpin.so ~/.local/lib/lianpin/liblianpin.so
     cp -p ~/.local/lib/lianpin/liblianpin.so ~/.config/fcitx5/{config,profile} "$backup/"
     echo "升级前备份 $backup"
     bash install.sh
-    if systemctl --user is-enabled --quiet lianpin-dictionary.timer; then
-        bash enable-dictionary-updates.sh
-    fi
     git log -1 --oneline
 )
 ```
@@ -595,60 +593,38 @@ sudo apt-get --no-remove install ibus ibus-libpinyin ibus-table ibus-table-wubi 
     fcitx5-chinese-addons fcitx5-module-pinyinhelper fcitx5-pinyin fcitx5-table
 ```
 
-若还要撤销联拼，先确认原输入法已装回，再运行 `cd ~/codex/lianpin && bash restore.sh`。该脚本会停用词库定时任务，恢复首次安装前的 Fcitx5 配置并停用联拼。它不会自动重装旧输入法。
+若还要撤销联拼，先确认原输入法已装回，再运行 `cd ~/codex/lianpin && bash restore.sh`。该脚本会恢复首次安装前的 Fcitx5 配置并停用联拼。它不会自动重装旧输入法。
 
-### 7.5 离线词库自动更新与立即同步
+### 7.5 迁移旧拼音历史词库
 
-输入和预测在本地完成。更新任务联网读取[雾凇拼音扩展词库](https://github.com/iDvel/rime-ice/blob/main/cn_dicts/ext.dict.yaml)，不上传个人短语和词频。自动更新只更新词库，不升级联拼程序。
+**本机已迁移，日常升级不用重复导入。** 联拼使用系统 libime 词库和本地语言模型。旧版 Fcitx5 拼音的 `user.dict` 提供自定义读音，`user.history` 提供选词次数和同一条历史内的相邻词。多音词无法确定读音时，只对已有的完整候选调整排序。
 
-**检查编译器**。若找不到命令，运行 `sudo apt-get install libime-bin`。本机使用用户目录中的编译器，已配置下方的服务搜索路径。
-
-```bash
-command -v libime_pinyindict
-```
-
-仅在编译器位于 `~/.local/bin` 且需要重建服务配置时执行。若使用系统的 `/usr/bin/libime_pinyindict`，可以跳过。
+在旧电脑或新账户上迁移时，先把原版拼音的两个文件放在下方的 `old` 目录中。需要 7.1 中的 `libime-bin`。如有从其他输入法导出的纯中文词表，可在运行前设置 `extra` 为文件完整路径，每行一个词，每行计一次。本机首次迁移还使用了从 IBus 提取的附加词表。重复迁移时要使用相同来源，否则会丢失仅由附加词表提供的记录。
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
-dir="$HOME/.config/systemd/user/lianpin-dictionary.service.d"
-mkdir -p "$dir"
-cat > "$dir/compiler-path.conf" <<'UNIT'
-[Service]
-Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
-UNIT
-systemctl --user daemon-reload
+(
+    set -e
+    umask 077
+    cd ~/codex/lianpin
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    old="$data/fcitx5/pinyin"
+    test -s "$old/user.dict" && test -s "$old/user.history" || exit 1
+    command -v libime_history
+    command -v libime_pinyindict
+    mkdir -p ~/.local/state/lianpin
+    backup=$(mktemp -d ~/.local/state/lianpin/pre-import.XXXXXXXX)
+    cp -p "$old"/{user.dict,user.history} "$backup/"
+    if [ -d "$data/lianpin" ]; then cp -a "$data/lianpin" "$backup/"; fi
+    echo "迁移前备份 $backup"
+    args=()
+    if [ -n "${extra:-}" ]; then args=(--extra-words "$extra"); fi
+    python3 migrate.py "${args[@]}"
+    test -s "$data/lianpin/imported.tsv"
+    busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Restart
+)
 ```
 
-**首次启用并立即同步**。脚本会安装用户服务和定时器，随后立即同步一次。此后每周一当地时间 09:00 检查更新，错过的任务会在定时器下次启动时补跑。
-
-```bash
-cd ~/codex/lianpin && bash enable-dictionary-updates.sh
-```
-
-**已启用时只需立即同步**。无需重复安装定时器。
-
-```bash
-systemctl --user start lianpin-dictionary.service
-```
-
-**验证**。定时器应为 `enabled` 和 `active`。查看下次执行时间、最近日志并核对本地文件摘要。一次性更新服务成功结束后显示 `inactive` 属于正常现象。
-
-```bash
-systemctl --user is-enabled lianpin-dictionary.timer
-systemctl --user is-active lianpin-dictionary.timer
-systemctl --user list-timers lianpin-dictionary.timer --no-pager
-journalctl --user -u lianpin-dictionary.service -n 8 --no-pager
-(cd ~/.local/share/lianpin && awk '{print $2 "  extra.dict"}' extra.version | sha256sum -c)
-```
-
-日志显示“已更新”或“已是最新版本”即表示成功。轻按左 Shift 切到英文再切回联拼，加载新词库。下载或校验失败时保留旧词库，恢复网络后可手动重试。
-
-**停止自动更新**。已有离线词库仍可继续使用。
-
-```bash
-systemctl --user disable --now lianpin-dictionary.timer
-```
+运行前先确认正在输入的文字。导入会重建 `imported.tsv`，使用相同来源重复运行不会重复累计，也不会覆盖联拼自己学到的记录。重启后按 7.2 验证。若已有完整备份，可按 7.8 直接恢复，无需再次迁移。
 
 ### 7.6 只能输入拼音字母时如何恢复
 
@@ -690,7 +666,7 @@ desktop-file-validate ~/.config/autostart/fcitx5-login.desktop
 
 若要撤销额外的自启动项，执行 `mv -i ~/.config/autostart/fcitx5-login.desktop ~/.config/fcitx5-login.desktop.bak`。这会保留拼音词库和用户配置。
 
-### 7.7 英文单词补全
+### 7.7 英文单词补全与词频学习
 
 在普通文本框中轻按**左 Shift** 切到英文模式，输入 `pyth`，看到候选后按 **Tab**，即可得到 `python`。前面输入的字母会直接写入应用，联拼只追加 `on`，不会重复前缀或自动加空格。
 
@@ -709,7 +685,37 @@ desktop-file-validate ~/.config/autostart/fcitx5-login.desktop
 
 **没有候选时**　先在普通文本编辑器里测试 `pyth`。应用标记为密码、敏感、终端、邮箱或网址的输入框会跳过补全。若普通文本框也没有候选，按 7.2 检查已安装的插件，旧版按 7.3 更新。
 
-英文补全离线使用 Fcitx 英文词典，缺失时尝试系统美式英语词典。两者都不可用时仍有内置常用词和技术词。英文前缀不写入个人词频。7.5 的定时任务只更新中文扩展词库。
+英文补全离线使用 Fcitx 英文词典，缺失时尝试系统美式英语词典。两者都不可用时仍有内置常用词和技术词。未确认的前缀不保存。
+
+**让常用单词排到前面**　在普通文本框里输入 `prog`，选中 `programming` 后按 Tab，再输入空格。也可以完整输入词典中至少 3 个字母的单词，用空格、回车、英文逗号或句号结束。反复使用后，再输入 `prog` 比较候选排名。输入 `hello programming` 多次后，试试 `hello prog`，前一个词也会影响英文补全顺序。
+
+### 7.8 上下文联想和长期记忆
+
+**中文联想**　在同一个普通文本框连续确认“今天”和“机器人”，重复两次。再次确认“今天”后，“机器人”会优先出现在联想栏，可按对应数字键选取。两个词要分开确认，中间不要插入标点。相同拼写的中文候选累计确认两次后也会优先显示，个人短语仍排在前面。
+
+**上下文边界**　联拼使用当前输入框里最近确认的一个词，间隔达到 30 秒、焦点切换或切换输入法后不再沿用。句末标点会断开联想。应用标记为密码或敏感的输入框会跳过学习。
+
+**验证长期记忆**　练习后等约 2 秒，再执行以下命令。正常退出也会保存统计。重启后重新输入相同前缀或确认上一个词，检查学习后的排名。命令只显示文件权限和行数。
+
+```bash
+data="${XDG_DATA_HOME:-$HOME/.local/share}/lianpin"
+for file in "$data"/{frequency,memory,imported}.tsv; do
+    [ -f "$file" ] || continue
+    stat -c '%a %n' "$file"
+    wc -l < "$file"
+done
+busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Restart
+```
+
+| 本机文件 | 内容 |
+|---|---|
+| `frequency.tsv` | 中文拼写、确认的中文词句和使用次数 |
+| `memory.tsv` | 英文单词频率和中英文相邻词对，产生学习数据并保存后才有 |
+| `imported.tsv` | 旧输入法迁移得到的词频和词对 |
+
+**备份与恢复**　本机文件权限应为 `600`。本次将已有的统计文件以明文备份到私有手册仓库的 [lianpin-records](lianpin-records/) 目录，仓库读者可查看，Git 历史会保留副本。此备份是一次性快照，后续学习只保存到本机。请勿将仓库公开或把这些文件提交到联拼源码仓库。
+
+恢复时先退出 Fcitx5，备份当前数据目录。只将所需的 TSV 文件用 `install -m600` 复制回上面的 `data` 目录，再启动 Fcitx5。恢复同名文件会替换快照之后学到的内容。只想撤销旧词库迁移时，退出 Fcitx5 后移走 `imported.tsv` 即可，保留其他两个文件。
 
 ## 8. AB13X USB 耳机没有声音
 
