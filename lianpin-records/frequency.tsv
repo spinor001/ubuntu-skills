@@ -10,6 +10,7 @@ ben	本	2
 benj	本就	1
 benji	本纪	1
 bij	比较	1
+bijib	笔记本	1
 biy	必要	2
 bolang	波浪	1
 bu	不	3
@@ -52,14 +53,14 @@ dakai	打开	2
 dan	弹	1
 danbing	单兵	1
 danci	单词	1
-dangq	当前	1
+dangq	当前	2
 danjia	单价	1
 danzeren	担责任	1
 dao	到	12
 daoru	倒入	1
 daoru	导入	1
 dasai	大赛	1
-de	的	19
+de	的	22
 deidai	迭代	1
 deng	灯	1
 deng	等	3
@@ -67,6 +68,7 @@ dengjiyix	登记一下	1
 dengl	登录	1
 df	地方	1
 dian	点	1
+diann	电脑	1
 dianzu	点足	1
 diao	掉	1
 dingd	订单	2
@@ -79,6 +81,7 @@ du	都	1
 duan	锻	1
 duiz	对战	1
 duizhan	对战	2
+duo	多	1
 duos	多少	1
 e	而	1
 erweim	二维码	1
@@ -89,11 +92,13 @@ fangd	放大	1
 fangf	方法	1
 fanghua	防化	1
 fangru	放入	1
+fangshi	方式	1
 fangw	访问	3
 fangzhen	仿真	1
 faz	发展	1
 fengg	风格	1
 fengx	风险	1
+fenp	分配	1
 fenzhi	分支	1
 fufei	付费	1
 fuwuq	服务器	1
@@ -125,6 +130,7 @@ guonei	国内	1
 haibao	海报	2
 haimei	还没	1
 haixuy	还需要	1
+haiyou	还有	1
 haiz	还在	1
 he	和	1
 heli	合理	1
@@ -136,7 +142,7 @@ huangbaoche	黄包车	1
 huanj	环境	2
 hui	会	1
 huojinapao	火箭炮	1
-huoz	或者	2
+huoz	或者	3
 jairu	加入	1
 jeiru	介入	1
 ji	及	1
@@ -154,6 +160,7 @@ jiaru	加入	4
 jias	加速	1
 jiemian	界面	1
 jies	介绍	1
+jige	几个	1
 jihuo	激活	1
 jingshi	警示	1
 jinian	几年	1
@@ -179,15 +186,15 @@ kaif	开发	1
 kaifa	开发	1
 kaifang	开方	2
 kaiq	开启	1
-kan	看	2
+kan	看	4
 kanbud	看不到	1
 kank	看看	3
 kanx	看下	1
 keneng	可能	1
-keyi	可以	4
+keyi	可以	6
 ku	库	1
 kuang	筐	1
-l	了	5
+l	了	7
 lan	栏	2
 lankuang	栏筐	1
 lankuang	篮筐	2
@@ -202,7 +209,7 @@ lingq	领取	1
 lingsi	灵思	1
 lingwai	另外	1
 lishi	历史	1
-liulanqi	浏览器	1
+liulanqi	浏览器	2
 ma	吗	2
 mai	买	1
 meiy	没有	1
@@ -214,11 +221,13 @@ mos	模式	1
 muq	目前	1
 nage	哪个	1
 nage	那个	1
+nandu	难度	1
 neic	内存	1
 nengquan	能圈	1
 ni	你	1
 nongye	农业	1
 onghu	用户	1
+pany	攀岩	1
 paowu	抛物	1
 pingt	平台	1
 pingtai	平台	1
@@ -229,6 +238,7 @@ qiang	枪	1
 qianrus	嵌入式	1
 qianyi	迁移	1
 qing	请	2
+qingl	清理	1
 quan	全	1
 quanchangj	全场就	1
 quanyuan	全员	1
@@ -240,6 +250,7 @@ res	热身	1
 ronghe	融合	1
 ru	如	2
 ruanj	软件	3
+rug	如果	1
 ruk	入口	1
 shanchu	删除	1
 shang	上	1
@@ -258,6 +269,7 @@ shengc	生成	2
 shenq	申请	1
 shi	是	1
 shibai	失败	1
+shibus	是不是	2
 shif	是否	2
 shifou	是否	2
 shihui	实惠	1
@@ -266,7 +278,7 @@ shiji	实际	3
 ship	视频	1
 shiwu	事物	1
 shiwu	食物	1
-shiy	使用	1
+shiy	使用	2
 shiyici	试一次	1
 shiyongz	使用者	1
 shju	数据	1
@@ -283,6 +295,7 @@ shuru	输入	1
 shuruf	输入法	1
 si	思	2
 si	锶	1
+sil	思路	1
 sld	手榴弹	1
 smyy	什么原因	1
 sudu	速度	1
@@ -306,7 +319,7 @@ tuoz	拓展	1
 tuozhan	拓展	1
 tup	图片	3
 wangy	网页	1
-wangz	网站	4
+wangz	网站	5
 wei	为	4
 wei	微	1
 weihu	维护	1
@@ -316,7 +329,7 @@ wena	文案	1
 wenjj	文件夹	1
 wenlu	纹路	1
 wo	我	3
-wsm	为什么	3
+wsm	为什么	4
 wu	五	1
 wu	物	2
 wup	物品	1
@@ -344,7 +357,7 @@ xinwwen	新闻	1
 xinx	信息	4
 xinxi	信息	1
 xiufu	修复	1
-xuex	学习	1
+xuex	学习	2
 xuexi	学习	2
 xuh	序号	1
 xuli	续力	1
@@ -363,7 +376,7 @@ yemaoz	夜猫子	1
 yey	也要	1
 yi	以	1
 yib	一般	1
-yic	异常	1
+yic	异常	2
 yij	已经	2
 yijn	已经你	1
 yilan	一栏	1
@@ -380,6 +393,7 @@ yongru	涌入	1
 yongtu	用途	1
 you	有	5
 youce	右侧	1
+youhua	优化	1
 youmeiyou	有没有	1
 youshangj	右上角	1
 youx	邮箱	1
@@ -428,6 +442,7 @@ zhuce	注册	1
 zi	子	1
 zichan	资产	1
 ziji	自己	2
+ziy	资源	1
 ziyan	自研	1
 zj	自己	1
 zongjine	总金额	1
