@@ -6,36 +6,42 @@
 
 按需选择代码块，恢复命令只在需要撤销时执行。
 
-## 1. 内屏亮度调节与持久化
+## 1. 内屏亮度滑块联动与持久化
 
-本机内屏为 `eDP-1`，常用亮度系数为 **0.75**。这是软件调光，数值越小画面越暗。它不会改变系统亮度滑块的读数，0.75 也不代表面板的实际发光亮度为 75%。
+**日常调节**　拖动 Ubuntu 右上角或“设置 → 电源”中的亮度滑块即可。登录 X11 桌面时默认为 **53%**。滑块调到 65%，内屏 `eDP-1` 的软件亮度系数就变为 0.65。低于 20% 时系数保持在 0.20，避免画面过暗。该系数不代表面板实际发光亮度的百分比。
 
-### 临时调节
+### 验证滑块是否生效
 
-先确认会话类型和正在使用的屏幕。如果第一行是 `wayland`，请勿使用下面的 X11 调光命令。如果内屏名称不同，请替换命令中的 `eDP-1`。
+调整一次亮度，稍等片刻后执行以下命令。第一项是 GNOME 滑块读数，第二项列出各屏幕的软件亮度。实测滑块依次设为 65%、78%、75% 时，内屏分别为 0.65、0.78、0.75，HDMI 外屏始终为 1.0。
+
+```bash
+gdbus call --session --dest org.gnome.SettingsDaemon.Power --object-path /org/gnome/SettingsDaemon/Power --method org.freedesktop.DBus.Properties.Get org.gnome.SettingsDaemon.Power.Screen Brightness
+xrandr --current --verbose | grep -E ' connected|Brightness:'
+```
+
+### 联动原理与适用条件
+
+本机原先能改变 Intel 驱动读数，屏幕却没有明显变化。用户服务 `edp-brightness.service` 监听 GNOME 的 D-Bus 亮度变化，合并连续拖动事件后调用 `xrandr`，只调整内屏。直接运行 `xrandr` 不会反向修改系统滑块。
+
+- **登录或重启服务**时，加载 `EDP_BRIGHTNESS=0.53`。联动启用时也将系统滑块初始化为 53%。开机画面和登录界面不受影响。
+- **唤醒或显示器布局变化**时，在约 0.3、2、6、12 秒后检查内屏，恢复当前会话最近的目标值。例如调到 65% 后唤醒会沿用 0.65，重新登录则回到 0.53。拖动滑块不会改写登录默认值。
+- **联动没有反应**时，检查下面三项。服务仅用于 X11，且仅当本机 Intel 亮度上限为 `192000`、内核命令行不含 `i915.enable_dpcd_backlight=` 时启用滑块联动。这个判断针对本机。下次启动若进入 VESA 硬件调光测试，服务会暂停滑块联动，仍会应用默认软件系数。
 
 ```bash
 echo "$XDG_SESSION_TYPE"
-xrandr --listmonitors
+cat /sys/class/backlight/intel_backlight/max_brightness
+cat /proc/cmdline
 ```
 
-立即应用。想再暗一些可把 0.75 改为 0.65，想亮一些可改为 0.85。只执行这条命令不会更改登录默认值。
+**临时手动调光**。先确认内屏名称为 `eDP-1`。此命令仅改变本次画面，下次拖动滑块或恢复显示配置时会被覆盖。
 
 ```bash
-xrandr --output eDP-1 --brightness 0.75
+xrandr --output eDP-1 --brightness 0.53
 ```
 
-查看内屏当前系数，预期显示 `Brightness: 0.75`。
+### 服务管理与恢复
 
-```bash
-xrandr --verbose | awk '/^eDP-1 connected/{panel=1} panel && /Brightness:/{print; exit}'
-```
-
-### 注销、开机和唤醒后恢复 0.75
-
-本机用 `edp-brightness.service` 用户服务代替旧的单次自启动。每次登录 X11、唤醒或显示器布局变化后，脚本会在约 0.3、2、6、12 秒时检查内屏，只在系数偏离目标时恢复。它不会持续锁定亮度。启动画面、登录界面和 HDMI 外屏不受影响。
-
-**检查服务**。前两条应分别显示 `enabled` 和 `active`。登录约 12 秒后，用上面的命令确认内屏为 0.75。
+**检查服务**。前两条应分别显示 `enabled` 和 `active`。登录约 12 秒后，用上面的命令确认内屏为 0.53。
 
 ```bash
 systemctl --user is-enabled edp-brightness.service
@@ -43,7 +49,7 @@ systemctl --user is-active edp-brightness.service
 journalctl --user -u edp-brightness.service -n 10 --no-pager
 ```
 
-**修改默认亮度**。编辑服务文件里的 `Environment=EDP_BRIGHTNESS=0.75`，保存后执行下面的命令。若只需重新启用，跳过编辑。
+**修改默认亮度**。编辑服务文件里的 `Environment=EDP_BRIGHTNESS=0.53`，保存后执行下面的命令。若只需重新启用，跳过编辑。
 
 ```bash
 nano ~/.config/systemd/user/edp-brightness.service
@@ -52,7 +58,19 @@ systemctl --user enable --now edp-brightness.service
 systemctl --user restart edp-brightness.service
 ```
 
-**取消自动恢复**。停用服务后将内屏系数恢复为 1.0。
+**只撤销滑块联动**。本机升级前已备份旧脚本。以下命令仅在备份存在时恢复，保留登录时自动调光的功能。重新启用联动可用下方的重建步骤。
+
+```bash
+backup="$HOME/.config/edp-brightness/session-before-slider.py"
+if [ -s "$backup" ]; then
+    install -m 755 "$backup" "$HOME/.local/bin/edp-brightness-session" &&
+        systemctl --user restart edp-brightness.service
+else
+    echo "找不到旧脚本，未修改服务。"
+fi
+```
+
+**完全停用联动和自动恢复**。停用服务后将内屏系数恢复为 1.0。
 
 ```bash
 systemctl --user disable --now edp-brightness.service
@@ -72,12 +90,13 @@ fi
 cat > ~/.local/bin/edp-brightness-session <<'PYTHON'
 #!/usr/bin/python3
 import os, re, subprocess
+from pathlib import Path
 import gi
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib
 
 os.environ["LC_ALL"] = "C"
-target = float(os.environ.get("EDP_BRIGHTNESS", "0.75"))
+target = float(os.environ.get("EDP_BRIGHTNESS", "0.53"))
 def restore():
     info = subprocess.run(["/usr/bin/xrandr", "--current", "--verbose"],
                           capture_output=True, text=True, check=True).stdout
@@ -102,6 +121,46 @@ def wake(bus, sender, path, interface, signal, params):
     if not params.unpack()[0]:
         schedule()
 
+# Only bridge the known non-responsive PWM configuration. Let the
+# one-shot VESA boot test and native DPCD configurations run independently.
+limit = Path("/sys/class/backlight/intel_backlight/max_brightness")
+bridge = (limit.exists() and limit.read_text().strip() == "192000"
+          and "i915.enable_dpcd_backlight=" not in Path("/proc/cmdline").read_text())
+power = "org.gnome.SettingsDaemon.Power"
+path = "/org/gnome/SettingsDaemon/Power"
+interface = power + ".Screen"
+props = "org.freedesktop.DBus.Properties"
+session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+refresh = None
+
+def brightness_changed(conn, sender, obj, iface, signal, params):
+    global target, refresh
+    name, changes, _ = params.unpack()
+    level = changes.get("Brightness", -1)
+    if name != interface or not 0 <= level <= 100:
+        return
+    target = max(0.20, level / 100.0)
+    if refresh is not None:
+        refresh.destroy()
+    refresh = GLib.timeout_source_new(45)
+    refresh.set_callback(lambda *_: restore())
+    refresh.attach(None)
+
+def initialize():
+    try:
+        session.call_sync(power, path, props, "Set",
+            GLib.Variant("(ssv)", (interface, "Brightness",
+                GLib.Variant("i", round(target * 100)))),
+            None, Gio.DBusCallFlags.NONE, 2000, None)
+    except GLib.Error as exc:
+        print("Cannot initialize GNOME slider:", exc, flush=True)
+    return False
+
+if bridge:
+    session.signal_subscribe(power, props, "PropertiesChanged", path, interface,
+                             Gio.DBusSignalFlags.NONE, brightness_changed)
+    GLib.timeout_add(800, initialize)
+
 screen = Gdk.Screen.get_default()
 screen.connect("monitors-changed", schedule)
 bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -119,7 +178,7 @@ PartOf=graphical-session.target
 ConditionEnvironment=XDG_SESSION_TYPE=x11
 
 [Service]
-Environment=EDP_BRIGHTNESS=0.75
+Environment=EDP_BRIGHTNESS=0.53
 ExecStart=%h/.local/bin/edp-brightness-session
 Restart=on-failure
 RestartSec=3
@@ -128,7 +187,8 @@ RestartSec=3
 WantedBy=graphical-session.target
 UNIT
 systemctl --user daemon-reload
-systemctl --user enable --now edp-brightness.service
+systemctl --user enable edp-brightness.service
+systemctl --user restart edp-brightness.service
 ```
 
 </details>
