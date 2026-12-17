@@ -453,12 +453,13 @@ bash ~/codex/hdmi-repair/rollback.sh
 
 ## 7. 联拼输入法
 
-本机使用 [联拼](https://github.com/spinor001/lianpin) 和 Fcitx5，源码位于 `~/codex/lianpin`。轻按**左 Shift** 切换中英文。输入 `nihao`，按空格确认“你好”，再按 1 选择“世界”。按 Esc 可收起联想，输入拼音时按 Enter 可直接提交字母。
+本机使用 [联拼](https://github.com/spinor001/lianpin) 和 Fcitx5，源码位于 `~/codex/lianpin`。轻按**左 Shift** 切换中英文。中文模式下，想直接输入已键入的字母并切到英文，轻按左 Shift 即可。想输入字母后继续打中文，按 Enter。
 
 | 目的 | 选择步骤 |
 |---|---|
 | 新装联拼 | 7.1 安装 → 7.2 验证 → 有旧词库时按 7.5 迁移 |
 | 升级已安装的联拼 | 7.3 更新程序 → 7.2 验证 |
+| 中文模式按左 Shift 后字母消失 | [7.2 左 Shift 使用与验证](#72-验证与个人配置)，旧版按 7.3 升级 |
 | 只保留联拼和英文键盘 | 7.4 预览后按需清理，本机已完成 |
 | 迁移旧拼音词库 | 7.5 备份和导入，本机已完成 |
 | 使用中文联想和检查长期记忆 | 7.8 查看学习规则和验证方法 |
@@ -467,7 +468,7 @@ bash ~/codex/hdmi-repair/rollback.sh
 | 只能输入英文字母 | 7.6 检查 Fcitx5 |
 | 用英文前缀补全单词 | [7.7 英文单词补全与词频学习](#77-英文单词补全与词频学习) |
 
-以下步骤按 Ubuntu 22.04 x86_64、GNOME X11 和美式键盘布局编写，已核对[联拼版本 c31e0a3](https://github.com/spinor001/lianpin/tree/c31e0a3b56a9bd74d2659aef7a06754d97bdf3bb)。在普通桌面账户下运行脚本，只有系统包管理命令需要管理员权限。
+以下步骤按 Ubuntu 22.04 x86_64、GNOME X11 和美式键盘布局编写，已核对[联拼版本 b0d05f3](https://github.com/spinor001/lianpin/tree/b0d05f34044e836e32033bb1419c760ce3773747)。在普通桌面账户下运行脚本，只有系统包管理命令需要管理员权限。
 
 ### 7.1 首次安装
 
@@ -513,7 +514,25 @@ busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Inpu
 cmp ~/codex/lianpin/build/liblianpin.so ~/.local/lib/lianpin/liblianpin.so
 ```
 
-在文本框里测试“你好世界”和左 Shift 英文切换。个人短语在 `~/.config/lianpin/phrases.txt`，每行写一个缩写和短语，例如 `fzcs=开始仿真测试`。保存后从下次输入起生效。个人词频以明文存放在 `~/.local/share/lianpin/frequency.tsv`，本机记忆和私有备份见 7.8。
+#### 中文模式下用左 Shift 直接输入字母
+
+旧版在切换到英文时会清空尚未确认的字母。[修复提交 b0d05f3](https://github.com/spinor001/lianpin/commit/b0d05f34044e836e32033bb1419c760ce3773747) 让联拼先把原文写入当前文本框，再切到英文。请在普通文本框中测试，每行都从中文模式开始。
+
+| 操作 | 文本框中的结果 | 操作后的模式 |
+|---|---|---|
+| 输入 `nihao`，轻按左 Shift | 原样输入 `nihao` 一次，不选中文候选 | 英文 |
+| 输入 `MuJoCo` 或 `ros2`，轻按左 Shift | 保留大小写或数字 | 英文 |
+| 输入 `nihao`，按 Enter | 原样输入 `nihao` | 中文 |
+| 输入 `nihao`，按空格 | 确认首选中文候选，通常为“你好” | 中文 |
+| 没有待输入的字母时轻按左 Shift | 只切换模式，不提交联想词 | 英文 |
+
+**轻按**指单独按下并松开左 Shift。按住 Shift 同时敲字母仍可输入大写，不会触发切换。切到英文后再轻按一次左 Shift，应回到中文，刚才的字母不会重复出现。
+
+如果切换后仍丢字，按 7.3 更新源码、重新编译、测试并安装，再按本节验证。若单按左 Shift 完全不切换，按 7.1 检查 Fcitx5 的切换快捷键。
+
+#### 个人配置
+
+个人短语在 `~/.config/lianpin/phrases.txt`，每行写一个缩写和短语，例如 `fzcs=开始仿真测试`。保存后从下次输入起生效。个人词频以明文存放在 `~/.local/share/lianpin/frequency.tsv`，本机记忆和私有备份见 7.8。
 
 ### 7.3 从 GitHub 更新联拼程序
 
@@ -683,7 +702,7 @@ desktop-file-validate ~/.config/autostart/fcitx5-login.desktop
 | 使用应用原来的 Tab 功能 | 有候选时先按 Esc，再按 Tab，例如在编辑器里缩进 |
 | 输入空格、回车或数字 | 直接按对应键，不会接受补全候选 |
 
-**中英文区别**　中文模式下，Tab 仍用于移动拼音候选光标。要补全英文单词，先完成当前拼音输入，再轻按左 Shift 切换。
+**中英文区别**　中文模式下，Tab 仍用于移动拼音候选光标。要补全英文单词，先切到英文再输入前缀。若中文模式已有待选字母，轻按左 Shift 会直接提交它们，已提交的字母不会进入英文补全列表。
 
 **没有候选时**　先在普通文本编辑器里测试 `pyth`。应用标记为密码、敏感、终端、邮箱或网址的输入框会跳过补全。若普通文本框也没有候选，按 7.2 检查已安装的插件，旧版按 7.3 更新。
 
