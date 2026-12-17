@@ -2,7 +2,7 @@
 
 按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。涉及系统软件包安装、卸载或回退的命令需要管理员认证。
 
-**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机 · 9 JEPA 资源、温控与 Swap
+**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机 · 9 JEPA 高性能模式、RTX 5070、CUDA、温控与 Swap
 
 按需选择代码块，恢复命令只在需要撤销时执行。
 
@@ -904,9 +904,9 @@ fi
 
 ---
 
-## 9. JEPA 仿真资源、自动温控与 8 GiB Swap
+## 9. JEPA 高性能模式、RTX 5070、CUDA、自动温控与 8 GiB Swap
 
-本机为 Ubuntu 22.04、18 核 Core Ultra 7 251HX、RTX 5070 Laptop 和约 31 GiB 内存。项目在 `~/JEPA/ppo`，本次备份和工具在 `~/.local/state/jepa-opt.sYxEKMea`。后者是这台电脑的本地目录，克隆手册不会下载项目、权重或备份。以下检查和资源设置使用桌面账户，管理系统 Swap 时才需要管理员认证。
+本机为 Ubuntu 22.04、18 核 Core Ultra 7 251HX、RTX 5070 Laptop 和约 31 GiB 内存。项目在 `~/JEPA/ppo`，本次部署快照和回退脚本在 `~/.local/state/jepa-rtx.n6sGTjhl`，上一轮 Swap 工具在 `~/.local/state/jepa-opt.sYxEKMea`。这些目录仅在本机存在，克隆手册不会下载项目、权重或备份。以下检查和资源设置使用桌面账户，管理系统 Swap 时才需要管理员认证。
 
 ### 9.1 判断瓶颈
 
@@ -923,68 +923,91 @@ nvidia-smi
 
 进程 CPU 占用 100% 大致相当于用满一颗逻辑核心。隔一段时间再读降频计数，看增量。用 `free` 的 available 列结合内存压力判断是否紧张。外接屏会使用独显，判断 CUDA 负载时还要看计算进程和显存。本机沿用原显示连接和 MuJoCo CPU 物理引擎。
 
-### 9.2 线程分配与自动温控
+### 9.2 保持高性能模式，按温度调节仿真负载
 
-新启动且调用 `env.py` 中 `Env.reset` 或 `Env.step` 的进程自动使用 `jepa_budget.py`。不用重启电脑或中断已运行的任务。每个进程约每 0.5 秒检查一次，超过 3 秒没有活动信号的进程不参与分配。
+先用 9.1 的命令查看电源模式。若已经显示 `performance`，跳过第一行。当前 JEPA 配置不再请求整机节能，也不会强制覆盖用户之后选择的电源模式。重启后可再次核对。BIOS、风扇和硬件热保护保持原设置。
 
-| 条件 | 本机行为 |
+```bash
+powerprofilesctl set performance
+powerprofilesctl get
+powerprofilesctl list-holds
+systemctl --user is-enabled jepa-worker-budget.service
+systemctl --user is-active jepa-worker-budget.service
+journalctl --user -u jepa-worker-budget.service -n 15 --no-pager
+```
+
+**多进程仿真**　用户服务应返回 `enabled` 和 `active`，登录后自动运行。服务文件在 `~/.config/systemd/user/jepa-worker-budget.service`，调度脚本在 `~/.local/lib/jepa/worker_budget.py`。它按本机 CPU 拓扑设置亲和性，给桌面留出两个性能核。只处理本用户在项目目录下、父子命令行相同且加载了 MuJoCo 的 Python 工作进程，脚本名以 `blind_`、`pace_` 或 `pitch_` 开头，排除 `_view.py`。现有匹配进程无需重启。
+
+| CPU 封装温度 | 所有匹配工作进程共享的逻辑核心数 |
 |---|---|
-| 常温 | 总预算 14 个物理仿真线程，单进程最多 12，两个活跃进程通常各 7，保留更低的原 OpenMP 上限 |
-| CPU 封装温度达到 90°C | 总预算降至 10，双任务通常各 5，低于 84°C 后恢复常温预算 |
-| 连续 3 次采样达到 92°C，或单次达到 98°C | 该进程通过 `powerprofilesctl` 临时请求整机节能模式，直到请求进程退出 |
-| 通过 `wm-python.sh` 启动 serve 推理 | 每个服务默认 2 个 OpenMP 和 MKL 线程，OpenBLAS 为 1，训练仍沿用原配置 |
+| 刚开始工作 | 从 8 核起步，遇高温立即收紧 |
+| 达到 86 / 92 / 96°C | 分别最多使用 8 / 6 / 4 核 |
+| 持续回落 | 连续 5 次采样允许增加时，每次最多增加 2 核。降至 85°C 可从 4 恢复到 6，83°C 可到 8，80°C 可到 10 |
 
-日常使用 `powerprofilesctl set balanced`。临时节能会降低长任务吞吐量，温度回落不会立即解除节能请求。可用 `powerprofilesctl list-holds` 检查 `jepa.physics`，所有请求释放后再检查当前电源模式。未修改 BIOS、风扇或硬件温度保护。
+有负载时约每秒采样一次。日志中 `worker threads` 是匹配线程数，`shared CPUs` 是共享核心数，显示 0 表示本轮未匹配到工作线程。12 个工作进程可以共享 6 核。调度可能延长仿真时间，仍可能短暂超过 90°C，需结合降频计数的增量判断效果。
 
-**按需调整单次运行**　将下列变量放在原有启动命令前，只影响新任务。不要为了切换配置而重复启动写入同一结果目录的实验。
+**OpenMP 仿真**　调用 `env.py` 的 `Env.reset` 或 `Env.step` 时，`jepa_budget.py` 独立调节 OpenMP 线程。约每 0.5 秒更新，超过 3 秒无活动的进程不参与分配。常温总预算最多 14 线程，单进程最多 12，受可用核心和原线程上限约束。达到 90°C 后总预算最多 8，低于 84°C 恢复。仅对单次启动关闭此机制，可在原命令前加 `JEPA_ADAPTIVE=0`，多进程调度服务仍会运行。
 
-| 变量 | 作用 |
+### 9.3 RTX 5070 回放渲染与 CUDA 推理
+
+**独显回放**　已打开的窗口继续使用原显卡。等窗口正常关闭后，在桌面终端选一个启动器运行，避免重复启动相同服务。
+
+```bash
+cd ~/JEPA/ppo
+./pitch_view.sh
+# 如需查看 Stride，改用 ./stride_view.sh
+nvidia-smi
+```
+
+检测到 `/dev/nvidia0` 时，两个启动器仅为回放服务设置 `__NV_PRIME_RENDER_OFFLOAD=1` 和 `__GLX_VENDOR_LIBRARY_NAME=nvidia`。可把 `systemctl --user show jepa-pitch-view -p MainPID` 的进程号与 `nvidia-smi` 图形进程对照。Stride 对应 `jepa-stride-view`。隔离场景已验证 NVIDIA 渲染器。无需切换整机显卡。
+
+**模型推理**　新启动的 `sixth_train.py serve` 对 `pace8`、`blind9`、`crux` 默认按每次请求的输入条数选设备。小于 64 条使用 CPU，达到 64 条且 CUDA 可用时加载 GPU 模型。单条请求实测在 CPU 上更快。GPU 模型会留在显存中，后续小批次仍用 CPU。CUDA 不可用或显存不足时回退到 CPU。训练沿用原有 CUDA 路径。
+
+| 加在原启动命令前的变量 | 用途 |
 |---|---|
-| `JEPA_COOLING=0` | 保留动态线程调整，关闭整机临时节能请求 |
-| `JEPA_ADAPTIVE=0` | 关闭动态线程和临时节能，沿用启动脚本设置的 OpenMP 线程数 |
-| `JEPA_SERVE_THREADS=10` | 推理线程上限恢复为原来的 10，仍沿用被动等待 |
-| `JEPA_CRUX_CUDA=1` | 有可用 CUDA 时仅将 `sixth_train.py serve crux` 切到 GPU，默认 CPU。不会改变其他控制器或物理后端 |
+| `JEPA_INFER_DEVICE=auto` | 按批量选择，适用于上述三个模型 |
+| `JEPA_INFER_DEVICE=cuda` | 小批次也优先用 CUDA，便于对照 |
+| `JEPA_INFER_DEVICE=cpu` | 固定 CPU 推理，便于复现 |
+| `JEPA_SERVE_THREADS=2` | 保持 wm-python.sh 的 serve 默认值，OpenMP 和 MKL 各 2 线程，OpenBLAS 为 1 |
 
-### 9.3 验证与复测
+未指定 `JEPA_INFER_DEVICE` 时，Crux 仍接受 `JEPA_CRUX_CUDA=1` 或 `0`。父程序启动推理服务时会继承环境变量，例如在项目目录执行 `export JEPA_INFER_DEVICE=auto`，再从同一终端按原流程启动任务。结束后用 `unset JEPA_INFER_DEVICE` 清除覆盖。不要重复启动写入同一目录的实验。
 
-先核对四个文件与部署快照。全部一致时 `cmp` 没有输出。本机空闲时可运行下方单独的双任务短测，测量仿真步数、采样峰值温度和降频计数增量。
+**验证范围**　PACE 和 Blind 已用 1、64、1 条连续请求对照 CPU，动作编号一致，特征在浮点容差内。用 `nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv` 查看计算进程。短请求可能在采样间隔内完成。
+
+正式闭环仿真继续用 CPU 版 MuJoCo 3.2.7。独立环境的 MuJoCo Warp 4.2.0 在固定控制量下并行运行 128 个世界，合计约 34.6 万物理步/秒。该测试未覆盖闭环反馈、长期稳定性或任务成功率，不能据此估算整套仿真的加速比。
+
+### 9.4 按需回退与核对
+
+- 仅恢复桌面默认显卡，在项目目录运行 `JEPA_VIEW_GPU=intel ./pitch_view.sh`，或同样指定变量启动 `./stride_view.sh`。
+- 仅恢复 CPU 推理，在原启动命令前加 `JEPA_INFER_DEVICE=cpu`。
+- 仅停用多进程调度，执行 `systemctl --user disable --now jepa-worker-budget.service`。服务正常退出时恢复仍由它管理的线程亲和性。重新启用用 `systemctl --user enable --now jepa-worker-budget.service`。
+
+**回退本次部署**　先等当前实验结束，核对本机快照。下列检查全部一致时没有输出。若有差异，先比较 `before/`、`after/` 和现有文件，保留后续修改。
 
 ```bash
 (
     set -e
     cd ~/JEPA/ppo
-    d="$HOME/.local/state/jepa-opt.sYxEKMea"
-    for f in env.py jepa_budget.py wm-python.sh sixth_train.py; do
-        cmp "$f" "$d/installed/$f"
+    d="$HOME/.local/state/jepa-rtx.n6sGTjhl"
+    for f in pitch_view.sh stride_view.sh sixth_train.py jepa_budget.py; do
+        cmp "$f" "$d/after/$f"
     done
+    cmp ~/.local/lib/jepa/worker_budget.py "$d/after/worker_budget.py"
+    cmp ~/.config/systemd/user/jepa-worker-budget.service "$d/after/jepa-worker-budget.service"
+    bash -n "$d/rollback.sh"
 )
 ```
 
-```bash
-STEPS=280 bash ~/.local/state/jepa-opt.sYxEKMea/pair
-```
-
-部署后一次双任务短测合计约 25.9 万步/秒，采样峰值 89°C，没有新增热降频。短测结果受起始温度和后台负载影响。隔离回放覆盖 14 个种子、共 896 个样本，动作编号、轨迹和事件与原结果一致，风险分数有微小浮点差异。CUDA 另测了 192 个输入和单个种子回放，需复现实验时建议保留默认 CPU 推理。避免在正式项目目录直接运行会覆盖结果的 `batch.py` 或 `regress.py`。
-
-### 9.4 回退 JEPA 优化
-
-先等仿真和训练自行结束。回退脚本逐一比较部署快照，发现后续编辑会停止。此时先保留新改动，再比较 `original/` 和 `installed/`，不要强行覆盖。
+确认需要完整回退后才运行以下命令。脚本已检查语法，未在运行中的实验上执行。它会停用并移走调度服务和脚本，恢复四个项目文件。服务文件或调度脚本有变化时会提前退出，项目文件有变化时会跳过该文件并报告，可能只完成部分回退。
 
 ```bash
-(
-    set -e
-    d="$HOME/.local/state/jepa-opt.sYxEKMea"
-    bash "$d/rollback.sh"
-    cd ~/JEPA/ppo
-    for f in env.py wm-python.sh sixth_train.py; do
-        cmp "$f" "$d/original/$f"
-    done
-    test ! -e jepa_budget.py
-    powerprofilesctl get
-)
+bash "$HOME/.local/state/jepa-rtx.n6sGTjhl/rollback.sh"
+powerprofilesctl get
+powerprofilesctl list-holds
+systemctl --user is-active jepa-worker-budget.service
 ```
 
-回退会恢复三个原文件，把新增模块移到备份目录的 `removed-budget.py`，并切回原来的 `performance` 模式。不会改动模型、实验结果或 Swap。只想保留平衡电源模式时，回退后再执行 `powerprofilesctl set balanced`。
+回退后服务应不再活动。脚本不更改 Swap、模型或当前电源档位，但旧版 `jepa_budget.py` 会在新任务过热时再次请求整机节能。若需维持高性能模式，优先选择上面的单项回退。上一轮 `jepa-opt.sYxEKMea` 的项目快照更早，不要直接用它覆盖当前代码。
 
 ### 9.5 8 GiB Swap 的启用、验证与停用
 
