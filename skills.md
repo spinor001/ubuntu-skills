@@ -463,6 +463,7 @@ bash ~/codex/hdmi-repair/rollback.sh
 | 迁移旧拼音词库 | 7.5 备份和导入，本机已完成 |
 | 使用中文联想和检查长期记忆 | 7.8 查看学习规则和验证方法 |
 | 每日备份个人记录 | 7.9 私有备份与公开数字汇总 |
+| 右上角出现多个键盘或企鹅图标 | [7.10 清理重复的输入法托盘图标](#710-清理重复的输入法托盘图标) |
 | 只能输入英文字母 | 7.6 检查 Fcitx5 |
 | 用英文前缀补全单词 | [7.7 英文单词补全与词频学习](#77-英文单词补全与词频学习) |
 
@@ -771,6 +772,61 @@ OnCalendar=*-*-* 22:30:00
 systemctl --user disable --now lianpin-records.timer
 systemctl --user stop lianpin-records.service
 ```
+
+### 7.10 清理重复的输入法托盘图标
+
+右上角同时出现多个键盘或企鹅图标时，先检查 Fcitx5 进程和 GNOME 托盘登记。本机曾只有一个进程，同一个托盘标识却出现了 3 次。刷新 Ubuntu AppIndicators 后只剩 1 次，Fcitx5 进程编号未变，联拼和美式键盘都保留了。
+
+**1. 判断是否重复登记**　在当前桌面用户的终端运行，无需 sudo。
+
+```bash
+pgrep -ax fcitx5
+busctl --user get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher \
+    org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems |
+    grep -o 'org.fcitx.Fcitx5.StatusNotifierItem[^"]*' | sort | uniq -c
+gnome-extensions info ubuntu-appindicators@ubuntu.com
+```
+
+第二条命令每行开头的数字是同一标识出现的次数。只有一个 Fcitx5 进程、同一标识出现多次且扩展状态为 `ENABLED` 时，才执行第 2 步。次数为 1 时无需刷新。若没有输出、进程有多个或标识不同，先检查托盘来源和 7.6 中的自启动配置，避免误关正常输入法。
+
+**2. 刷新托盘扩展**　其他托盘图标会短暂消失。脚本临时停用扩展，随后恢复原来的禁用列表。保留其他扩展设置，无需重启输入法、卸载软件或清空词库。
+
+```bash
+/usr/bin/python3 - <<'PYTHON'
+import time
+from gi.repository import Gio
+
+settings = Gio.Settings.new("org.gnome.shell")
+key = "disabled-extensions"
+ext = "ubuntu-appindicators@ubuntu.com"
+original = settings.get_user_value(key)
+disabled = settings.get_strv(key)
+if ext in disabled:
+    raise SystemExit("扩展原本已禁用，停止操作")
+temporary = disabled + [ext]
+try:
+    if not settings.set_strv(key, temporary):
+        raise SystemExit("无法修改扩展设置")
+    Gio.Settings.sync()
+    time.sleep(1.6)
+finally:
+    if settings.get_strv(key) == temporary:
+        if original is None:
+            settings.reset(key)
+        else:
+            settings.set_value(key, original)
+        Gio.Settings.sync()
+PYTHON
+```
+
+**3. 验证恢复情况**　等待约 4 秒，重新运行第 1 步。确认只剩一条 Fcitx5 登记，计数为 1，扩展重新显示 `ENABLED`。托盘标识末尾的编号可能变化。再检查输入法组。
+
+```bash
+fcitx5-remote -m lianpin
+busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 InputMethodGroupInfo s Default
+```
+
+第一条应输出 `lianpin`，第二条应包含 `keyboard-us` 和 `lianpin`。在普通文本框轻按左 Shift 测试中英文切换。若脚本被强制中断且扩展仍处于禁用状态，运行 `gnome-extensions enable ubuntu-appindicators@ubuntu.com` 恢复托盘。
 
 ## 8. AB13X USB 耳机没有声音
 
