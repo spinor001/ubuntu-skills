@@ -462,7 +462,7 @@ bash ~/codex/hdmi-repair/rollback.sh
 | 只保留联拼和英文键盘 | 7.4 预览后按需清理，本机已完成 |
 | 迁移旧拼音词库 | 7.5 备份和导入，本机已完成 |
 | 使用中文联想和检查长期记忆 | 7.8 查看学习规则和验证方法 |
-| 每日备份个人记录 | 7.9 安装、验证和停用 GitHub 私有同步 |
+| 每日备份个人记录 | 7.9 私有备份与公开数字汇总 |
 | 只能输入英文字母 | 7.6 检查 Fcitx5 |
 | 用英文前缀补全单词 | [7.7 英文单词补全与词频学习](#77-英文单词补全与词频学习) |
 
@@ -714,17 +714,19 @@ busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 Rest
 | `memory.tsv` | 英文单词频率和中英文相邻词对，产生学习数据并保存后才有 |
 | `imported.tsv` | 旧输入法迁移得到的词频和词对 |
 
-**备份与恢复**　本机文件权限应为 `600`。自动备份位于私有手册仓库的 [lianpin-records](lianpin-records/) 目录。仓库读者能查看明文，Git 历史会保留副本。另有一份 2026 年 12 月 17 日的明文快照已按本人要求单次提交到公开的联拼仓库，任何人都可以查看。后续定时任务只写入私有手册仓库。
+**备份与恢复**　本机文件权限应为 `600`。自动备份位于私有手册仓库的 [lianpin-records](lianpin-records/) 目录。仓库读者能查看明文，Git 历史会保留副本。公开联拼仓库当前只保留 [summary.json](https://github.com/spinor001/lianpin/blob/main/lianpin-records/summary.json)。此前曾公开的明文可能仍存在于旧提交或其他副本中。
 
 恢复前按 7.9 暂停同步，避免本机旧数据覆盖远端。恢复时先退出 Fcitx5，备份当前数据目录。只将所需的 TSV 文件用 `install -m600` 复制回上面的 `data` 目录，再启动 Fcitx5。恢复同名文件会替换快照之后学到的内容。只想撤销旧词库迁移时，退出 Fcitx5 后移走 `imported.tsv` 即可，保留其他两个文件。
 
-### 7.9 每日自动备份个人记录到 GitHub
+### 7.9 每日私有备份与公开数字汇总
 
-**本机已启用。** 每天按本机时间 21:00，用户级 systemd 定时器将本地统计单向同步到 `spinor001/ubuntu-skills` 的 `main` 分支。关机或注销期间错过的任务会在用户服务下次启动时补跑一次。失败后每隔 15 分钟重试，2 小时内最多启动 4 次。
+**本机已启用。** 每天按本机时间 21:00，用户级 systemd 定时器将本地统计单向同步到 `spinor001/ubuntu-skills` 的 `main` 分支。私有备份成功后，脚本再单独更新公开仓库 `spinor001/lianpin` 的 `lianpin-records/summary.json`。三个来源各保留两项数字，`entries` 表示记录行数，`total` 表示各行权重或次数之和。公开文件不含词句、拼写、词对或单词排名。各次提交间的差异可反映使用量变化。
 
-[同步脚本](automation/sync-lianpin.py) 只读取 7.8 列出的三个文件，遵循 `XDG_DATA_HOME`。缺失或空文件会跳过，已有远端副本保留。`memory.tsv` 生成并保存后会自动纳入。只有内容变化时才提交，同一轮的变化合为一次提交。请只在一台电脑上启用，避免不同电脑相互覆盖。
+关机或注销期间错过的任务会在用户服务下次启动时补跑一次。失败后每隔 15 分钟重试，2 小时内最多启动 4 次。
 
-**在新系统安装或更新任务**　准备好 Python 3、GitHub CLI 和可写入该私有仓库的账户。使用桌面用户操作。若 `gh auth status` 显示尚未登录，先运行 `gh auth login --hostname github.com`。以下命令首次下载或快进更新私有手册，安装定时任务并立即同步。请先确认本机数据是要保留的版本。
+[同步脚本](automation/sync-lianpin.py) 只读取 7.8 列出的三个文件，遵循 `XDG_DATA_HOME`。缺失或空文件会跳过，已有远端副本保留。`memory.tsv` 生成并保存后会自动纳入。只有内容变化时才提交，每个仓库独立校验。任一来源缺失或为空时跳过公开更新。请只在一台电脑上启用，避免不同电脑相互覆盖。
+
+**在新系统安装或更新任务**　准备好 Python 3、GitHub CLI 和对两个仓库均有写入权限的账户。使用桌面用户操作。若 `gh auth status` 显示尚未登录，先运行 `gh auth login --hostname github.com`。以下命令首次下载或快进更新私有手册，安装定时任务并立即同步。请先确认本机数据是要保留的版本。
 
 ```bash
 (
@@ -751,7 +753,7 @@ systemctl --user start lianpin-records.service
 journalctl --user -u lianpin-records.service -n 10 --no-pager
 ```
 
-看到 `Verified updated files` 表示已回读校验，`Already synced` 表示没有变化。服务是一次性任务，完成后显示 inactive 属正常情况。脚本检查仓库编号、名称及私有状态，无法确认就停止。若失败，先检查网络、GitHub CLI 登录状态和仓库权限。修复后运行 `systemctl --user reset-failed lianpin-records.service`，再手动同步。无需把令牌写入配置文件。
+看到 `Verified updated files` 表示已回读校验，`Already synced` 表示没有变化。服务是一次性任务，完成后显示 inactive 属正常情况。脚本分别检查仓库编号、名称及预期可见性，无法确认就停止。若失败，先检查网络、GitHub CLI 登录状态和仓库权限。修复后运行 `systemctl --user reset-failed lianpin-records.service`，再手动同步。无需把令牌写入配置文件。可在私有手册仓库运行 `python3 automation/test-sync.py`，用合成数据离线检查公开输出。
 
 **调整时间**　运行 `systemctl --user edit lianpin-records.timer`，写入以下内容可改成每天 22:30。第一行空的 OnCalendar 用于清除原计划。
 

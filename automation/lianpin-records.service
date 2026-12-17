@@ -1,5 +1,5 @@
 [Unit]
-Description=Backup Lianpin records to private GitHub repository
+Description=Private Lianpin backup and public numeric summary
 StartLimitIntervalSec=2h
 StartLimitBurst=4
 

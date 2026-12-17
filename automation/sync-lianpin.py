@@ -1,4 +1,4 @@
-"""One-way daily backup. Only the three aggregate files may leave the machine."""
+"""Private backup and separate sanitized public export."""
 import base64
 import hashlib
 import json
@@ -38,11 +38,13 @@ def api(query, **variables):
     return response["data"]
 
 
-def remote():
-    repo = api(QUERY)["repository"]
-    if not repo or (repo["databaseId"], repo["nameWithOwner"], repo["visibility"]) != (
-            1498651537, REPO, "PRIVATE"):
-        sys.exit("Stopped: private backup repository identity or visibility mismatch.")
+def remote(public=False):
+    query = QUERY.replace('name:"ubuntu-skills"', 'name:"lianpin"') if public else QUERY
+    repo = api(query)["repository"]
+    target = ((1500084139, "spinor001/lianpin", "PUBLIC") if public else
+              (1498651537, REPO, "PRIVATE"))
+    if not repo or (repo["databaseId"], repo["nameWithOwner"], repo["visibility"]) != target:
+        sys.exit("Stopped: repository identity or visibility mismatch.")
     head = repo["ref"]["target"]
     for entry in head["tree"]["entries"]:
         if entry["name"] == "lianpin-records":
@@ -50,10 +52,9 @@ def remote():
     return head["oid"], {}
 
 
-def main():
+def read_records():
     root = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "lianpin"
-    additions, hashes = [], {}
-    head, existing = remote()
+    records = {}
     for name in FILES:
         path = root / name
         try:
@@ -67,6 +68,29 @@ def main():
             data = stream.read()
         if not data:
             continue
+        records[name] = data
+    if not records:
+        sys.exit("No local records found.")
+    return records
+
+
+def upload(files, public=False):
+    target = "spinor001/lianpin" if public else REPO
+    additions, hashes = [], {}
+    head, existing = remote(public)
+    if public and set(files) != {"summary.json"}:
+        sys.exit("Unexpected public file list.")
+    if public:
+        payload = json.loads(files.get("summary.json", b"{}"))
+        if (set(payload) != {"frequency", "memory", "imported"} or
+                any(set(row) != {"entries", "total"} or
+                    any(type(value) is not int or value < 0 for value in row.values())
+                    for row in payload.values())):
+            sys.exit("Invalid public summary.")
+        files = {"summary.json": (json.dumps(payload, indent=2) + "\n").encode()}
+    if public and set(existing) - {"summary.json"}:
+        sys.exit("Unexpected public file list.")
+    for name, data in files.items():
         oid = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
         hashes[name] = oid
         if existing.get(name) != oid:
@@ -75,16 +99,38 @@ def main():
     if not hashes:
         sys.exit("No local records found.")
     if not additions:
-        print("Already synced.")
+        print(target, "Already synced.")
         return
-    if remote()[0] != head:
+    if remote(public)[0] != head:
         sys.exit("Remote changed. Retry later.")
-    api(COMMIT, input=dict(branch=dict(repositoryNameWithOwner=REPO, branchName="main"),
-                           expectedHeadOid=head, message=dict(headline="同步联拼个人输入统计"),
+    api(COMMIT, input=dict(branch=dict(repositoryNameWithOwner=target, branchName="main"),
+                           expectedHeadOid=head, message=dict(headline="更新联拼匿名统计" if public else "同步联拼个人输入统计"),
                            fileChanges=dict(additions=additions)))
-    if not hashes.items() <= remote()[1].items():
+    if not hashes.items() <= remote(public)[1].items():
         sys.exit("Backup verification failed.")
-    print("Verified updated files:", len(additions))
+    print(target, "Verified updated files:", len(additions))
+
+
+# Build a numeric summary. Never copy input strings, spellings or word pairs.
+def summarize(records):
+    result = {}
+    for name in ("frequency.tsv", "imported.tsv", "memory.tsv"):
+        rows = records.get(name, b"").splitlines()
+        count = 0
+        for row in rows:
+            fields = row.split(b"\t")
+            if len(fields) != 3 or not fields[-1].isdigit() or len(fields[-1]) > 7:
+                raise ValueError("Invalid local record format")
+            count += int(fields[-1])
+        result[name[:-4]] = {"entries": len(rows), "total": count}
+    return (json.dumps(result, indent=2) + "\n").encode()
+
+
+def main():
+    records = read_records()
+    upload(records)
+    if set(records) == set(FILES):
+        upload({"summary.json": summarize(records)}, public=True)
 
 
 if __name__ == "__main__":
