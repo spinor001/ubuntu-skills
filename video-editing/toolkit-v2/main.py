@@ -23,7 +23,7 @@ def main():
     s=sub.add_parser('library'); s.add_argument('folder')
     s=sub.add_parser('separate'); s.add_argument('source'); s.add_argument('folder'); s.add_argument('--repo',required=True); s.add_argument('--model',default='htdemucs')
     s=sub.add_parser('preview'); s.add_argument('source')
-    sub.add_parser('gui'); a=p.parse_args()
+    sub.add_parser('gui').add_argument('project',nargs='?'); a=p.parse_args()
     if a.cmd in ('render','batch'):
         failed=False
         for f in a.plans:
@@ -42,6 +42,6 @@ def main():
         subprocess.run(['ffplay','-autoexit','-vf','setpts=4*PTS','-af','atempo=.5,atempo=.5',str(local(a.source))],check=True)
     elif a.cmd=='gui':
         from gui import launch
-        launch()
+        launch(a.project)
     return 0
 if __name__=='__main__': sys.exit(main())

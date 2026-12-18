@@ -3,11 +3,11 @@
 Ubuntu 本地运行，GUI/CLI/Skill 使用同一个 engine.render(plan)。保留 V1.3 公式及 V1.4 人工确认原则。
 
 ## 安装
-`bash install.sh` 创建 .venv 并安装 GUI；`bash install.sh --ai` 额外安装 Whisper、Demucs。模型需自行下载至本地（仅下载模型，不上传媒体）。基础 CLI 仅需 Python 3、FFmpeg/FFprobe。
+`bash install.sh` 创建 .venv 并安装 GUI；`bash install.sh --ai` 额外安装 CPU 版 PyTorch、Whisper、Demucs 并下载模型至 ~/.local/share/video-editing（仅下载模型，不上传媒体）。基础 CLI 仅需 Python 3、FFmpeg/FFprobe。
 
 ## 使用
 ```bash
-.venv/bin/python main.py gui
+./start.sh
 python3 main.py render plan.json
 python3 main.py batch plan1.json plan2.json
 python3 main.py preview input.mp4
@@ -24,4 +24,11 @@ python3 -m unittest -v
 
 自动字幕应对最终时间轴音频生成，并人工校对；将已对齐最终时间轴的 SRT 路径写入 `subtitle` 后渲染为可开关 MP4 字幕。默认无字幕。原声提取是无损 PCM 解码输出，人声分离为可选 Demucs 本地模型调用；分离结果可加入音频轨。GUI 为工程 JSON 编辑器、素材选择、预览和渲染日志，不是完整拖拽多轨编辑器。素材库目前是本地文件递归索引，不包含内置版权音乐或 SQLite 数据库。
 
-去文字使用人工指定区域 delogo，不能真实恢复遮挡细节；不提供身份还原。倒放每段限制 30 秒且仍可能消耗大量内存；非零起始时间戳、可变帧率及非方形像素未经完整验证。音画流时长差 <=25ms 只是技术校验，不代表口型同步。AI 模型、桌面 GUI 和真人听感尚未实测。批处理逐工程运行，单项失败继续后续且返回非零状态。全部媒体留在本地，不提交媒体到仓库。
+去文字使用人工指定区域 delogo，不能真实恢复遮挡细节；不提供身份还原。倒放每段限制 30 秒且仍可能消耗大量内存；非零起始时间戳、可变帧率及非方形像素未经完整验证。音画流时长差 <=25ms 只是技术校验，不代表口型同步。真人听感和逐句口型同步需人工复核。批处理逐工程运行，单项失败继续后续且返回非零状态。全部媒体留在本地，不提交媒体到仓库。
+
+## 桌面使用与验证
+
+- 运行 `./start.sh` 或 `./start.sh /绝对路径/工程.json`。推荐工程内素材使用绝对路径。启动脚本会切换到工具目录。
+- “提取原声”“生成字幕”“人声分离”分别选择本地文件，输出至该素材旁的 output 目录。字幕采用 Whisper Small，分离采用 HTDemucs。生成字幕后人工校对，再把 SRT 文件路径写入工程的 subtitle 字段。分离的 WAV 可用“添加音频”加入时间轴。
+- 已安装 AI 依赖时，可单独运行 `.venv/bin/python models.py` 配置模型。模型目录分别为 ~/.local/share/video-editing/whisper-small 和 ~/.local/share/video-editing/htdemucs。只加载可信来源的模型。
+- Ubuntu 22.04、Python 3.10 测试。运行 `.venv/bin/python -m unittest -v` 执行 7 项合成回归测试，不要求安装 AI。另以 7 秒合成视频、英文语音和正弦波做本地集成检查，自动化调用 8 个 GUI 按钮，模拟文件选择和确认框，预览使用虚拟音视频输出。英文样句转写与输入一致，分离得到两条非静音 WAV，720p 带字幕成片音画流时长差为 0。未评估真实素材上的识别率、分离质量与听感。
