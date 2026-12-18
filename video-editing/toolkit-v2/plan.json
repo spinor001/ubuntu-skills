@@ -1,0 +1,9 @@
+{
+  "confirmed": false,
+  "video": [{"file": "input.mp4", "start": 0, "end": 5, "speed": 1, "reverse": false}],
+  "audio": [{"file": "input.mp4", "start": 0, "end": 5, "speed": 1, "offset": 0, "volume": 1}],
+  "height": 1080,
+  "fps": 24,
+  "style": "natural",
+  "allow_end_trim": false
+}

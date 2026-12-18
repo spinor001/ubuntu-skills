@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+output/
+*.mp4
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.mov
+*.mkv
