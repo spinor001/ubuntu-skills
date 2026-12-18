@@ -15,6 +15,8 @@ FILTER = '视频 (' + ' '.join('*'+s for s in sorted(VIDEO)) + ');;全部文件 
 
 def launch(project=None):
     app = QApplication(sys.argv[:1])
+    app.setApplicationDisplayName('修狗剪辑')
+    app.setDesktopFileName('video-editing-v2')
     window = create_window(project)
     window.show()
     app.exec()
@@ -28,7 +30,7 @@ def create_window(project=None):
     def folder(key):
         return settings.value(key, '', type=str)
 
-    window.setWindowTitle('视频剪辑工具 V2.0')
+    window.setWindowTitle('修狗剪辑 V2.0')
     window.setStyleSheet("""
         QWidget {background:#141920;color:#e4ebf5;font-size:15px}
         QLabel#title {font-size:23px;font-weight:bold}
@@ -45,7 +47,7 @@ def create_window(project=None):
     layout = QVBoxLayout(window)
     layout.setContentsMargins(22, 20, 22, 20)
     layout.setSpacing(12)
-    title = QLabel('视频剪辑   /   V2.0')
+    title = QLabel('修狗剪辑   /   V2.0')
     title.setObjectName('title')
     layout.addWidget(title)
     tabs = QTabWidget()

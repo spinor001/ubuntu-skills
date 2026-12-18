@@ -1,9 +1,9 @@
-# Video Editing Toolkit V2.0（基础版）
+# 修狗剪辑 V2.0（基础版）
 
 Ubuntu 本地运行，GUI/CLI/Skill 使用同一个 engine.render(plan)。保留 V1.3 公式及 V1.4 人工确认原则。
 
 ## 安装
-`bash install.sh` 创建 .venv 并安装 GUI；`bash install.sh --ai` 额外安装 CPU 版 PyTorch、Whisper、Demucs 并下载模型至 ~/.local/share/video-editing（仅下载模型，不上传媒体）。基础 CLI 仅需 Python 3、FFmpeg/FFprobe。
+`bash install.sh` 创建 .venv 并在应用菜单添加“修狗剪辑”；`bash install.sh --ai` 额外安装 CPU 版 PyTorch、Whisper、Demucs 并下载模型至 ~/.local/share/video-editing（仅下载模型，不上传媒体）。基础 CLI 仅需 Python 3、FFmpeg/FFprobe。
 
 ## 使用
 ```bash
