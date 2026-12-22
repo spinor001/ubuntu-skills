@@ -2,7 +2,7 @@
 
 按 **Ctrl + Alt + T** 打开终端。以下命令适用于本机 Ubuntu 22.04、GNOME 和 X11，请在当前用户的桌面终端运行。涉及系统软件包安装、卸载或回退的命令需要管理员认证。
 
-**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机 · 9 JEPA 高性能模式、RTX 5070、CUDA、温控与 Swap
+**快速查找**　1 内屏亮度 · 2 磁盘图标 · 3 Clash Verge · 4 视频播放 · 5 MuJoCo · 6 HDMI · 7 联拼安装、迁移与记忆 · 8 USB 耳机 · 9 JEPA 高性能模式、RTX 5070、CUDA、温控与 Swap · 10 Codex 上下文与回退
 
 按需选择代码块，恢复命令只在需要撤销时执行。
 
@@ -1145,6 +1145,80 @@ swapon --show
 ```
 
 保留文件时，执行 `sudo systemctl enable --now jepaswap.swap` 即可重新启用，再按本节开头验证。
+
+## 10. Codex 最大上下文与自动压缩
+
+### 10.1 适用范围和计算方法
+
+2026-12-22 本机模型目录中，`gpt-6.3-astra` 的默认窗口为 272,000 Token，标称最大窗口为 872,000 Token。本次按标称上限预留 15%，即 130,800 Token，自动压缩阈值为 **872,000 × 85% = 741,200 Token**。统计范围为整个活动上下文，包含前缀。
+
+本机模型目录另列出 95% 的有效窗口比例。按此比例估算，可用窗口为 828,400 Token，距阈值还有 87,200 Token。15% 是相对于标称上限计算的。配置值已通过 Codex 应用服务读取验证，尚未通过长会话实测压缩触发点。
+
+这是用户级全局设置，切换模型时不会按新模型的上限自动重算。换模型或升级客户端后，先核对所选模型的限制。以下命令只读取本机缓存中的相关字段。
+
+```bash
+python3.12 - <<'PYMODEL'
+import json
+from pathlib import Path
+models = json.loads((Path.home()/".codex/models_cache.json").read_text())["models"]
+m = next(m for m in models if m["slug"] == "gpt-6.3-astra")
+print({k: m.get(k) for k in ("slug", "context_window", "max_context_window", "effective_context_window_percent")})
+PYMODEL
+```
+
+### 10.2 持久化设置与验证
+
+本机已配置，无需重复写入。其他时间修改前先备份，并记下输出路径。
+
+```bash
+(
+    set -e
+    cfg="$HOME/.codex/config.toml"
+    backup=$(mktemp "$cfg.bak-context.XXXXXXXX")
+    cp "$cfg" "$backup"
+    echo "$backup"
+)
+```
+
+打开 `~/.codex/config.toml`，在第一个 TOML 表头之前设置以下三个顶层键。已有同名键时修改原值，避免重复定义。保留其他配置。参见 [Codex 配置参考](https://developers.openai.com/codex/config-reference/)。
+
+```toml
+model_context_window = 872000
+model_auto_compact_token_limit = 741200
+model_auto_compact_token_limit_scope = "total"
+```
+
+保存后执行以下检查。应显示三个配置值和“Codex 配置读取成功”。等正在执行的任务结束后再完全退出并重新打开 Codex，新建会话查看上下文用量。旧会话已经压缩的内容不会因为扩大窗口自动恢复。
+
+```bash
+grep -E '^model_(context_window|auto_compact_token_limit(_scope)?) *=' ~/.codex/config.toml
+codex features list >/dev/null && echo 'Codex 配置读取成功'
+```
+
+### 10.3 回退并保留后续改动
+
+本次操作前的备份为 `~/.codex/config.toml.bak-context-20261222-204636`。已核对该备份未设置上述三个键。备份仅保存在本机。
+
+**优先局部回退**　按 10.2 备份当前文件，在编辑器中只删除上述三行顶层配置，保存后重新执行验证命令。此时 grep 应无输出，Codex 仍应能读取配置。重新打开客户端后，由模型默认值或其他生效的配置层决定窗口与压缩策略。
+
+**完整回退**　仅在确认没有其他需要保留的改动时使用。以下命令先比较删除三项设置后的文件与原备份，任何其他差异都会阻止覆盖。它会另外保存回退前的文件。
+
+```bash
+(
+    set -e
+    cfg="$HOME/.codex/config.toml"
+    old="$cfg.bak-context-20261222-204636"
+    test -s "$old"
+    { printf '%s\n' 'model_context_window = 872000' 'model_auto_compact_token_limit = 741200' 'model_auto_compact_token_limit_scope = "total"' ''; cat "$old"; } |
+        cmp -s - "$cfg" || { echo '配置布局或内容已变化，请按上文局部回退'; exit 1; }
+    saved=$(mktemp "$cfg.before-restore.XXXXXXXX")
+    cp "$cfg" "$saved"
+    echo "$saved"
+    install -m 600 "$old" "$cfg"
+    cmp "$old" "$cfg"
+    codex features list >/dev/null
+)
+```
 
 ---
 
